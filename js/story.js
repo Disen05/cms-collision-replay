@@ -65,6 +65,15 @@ export function backdrop(c, events, cham) {
   for (const e of events) for (const m of e.mu.slice(0, 2)) { const p = far(pathOf(m, e.vtx[0], 'mu')); if (p.pts.length < 3) continue; g.strokeStyle = '#ffd9a007'; g.lineWidth = 9; curve(g, p, 1, X, Y); g.strokeStyle = '#ffe9c41f'; g.lineWidth = 1.2; curve(g, p, 1, X, Y); }
 }
 
+/* give every plate the free place nearest to where it wants to be, so that no two ever overlap */
+export function spread(want, pw, ph, w, h, gap = 8) {
+  const used = [], X1 = Math.max(4, w - pw - 4), Y1 = Math.max(4, h - ph - 4), free = (x, y) => used.every(u => Math.abs(u[0] - x) >= pw + gap || Math.abs(u[1] - y) >= ph + gap);
+  for (const [a, b] of want) { const x0 = Math.max(4, Math.min(X1, a)), y0 = Math.max(4, Math.min(Y1, b)); let best = null, cost = Infinity;
+    if (free(x0, y0)) best = [x0, y0]; else { const xs = [4, x0, X1], ys = [4, y0, Y1]; for (const u of used) { xs.push(u[0] - pw - gap, u[0] + pw + gap); ys.push(u[1] - ph - gap, u[1] + ph + gap); } for (const x of xs) for (const y of ys) { const c = Math.hypot((x - x0) * 1.3, y - y0); if (x >= 4 && x <= X1 && y >= 4 && y <= Y1 && c < cost && free(x, y)) { cost = c; best = [x, y]; } } }
+    used.push(best || [x0, y0]); }
+  return used;
+}
+
 /* ---- recorded, calculated, imagined ---- */
 export function peel(c, s, now, e, info, cham) {
   const [g, w, h] = fit(c), wide = w > 760, k = Math.min(w * (wide ? 0.86 : 0.98), h) / 15.6, cx = w / 2, cy = h / 2, X = x => cx + x * k, Y = y => cy - y * k, a = ease(s), b = ease(s - 1), v0 = e.vtx[0];
@@ -79,10 +88,12 @@ export function peel(c, s, now, e, info, cham) {
   g.lineCap = 'round'; for (const [l, stop, col] of all) { const f = l.phi; g.globalAlpha = 1 - a * 0.85; g.strokeStyle = col; g.lineWidth = 3; g.setLineDash([2, 9]); g.beginPath(); g.moveTo(X(v0[0]), Y(v0[1])); g.lineTo(cx + Math.cos(f) * 1.25 * k * 1.6, cy - Math.sin(f) * 1.25 * k * 1.6); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
   if (a > 0.01) for (const [l, stop, col] of all) { const p = pathOf(l, v0, stop); g.strokeStyle = col; g.globalAlpha = 0.25; g.lineWidth = 11; curve(g, p, a, X, Y); g.globalAlpha = 1; g.lineWidth = 3.4; const t = curve(g, p, a, X, Y); if (a < 1) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X(t[0]), Y(t[1]), 6, 0, 7); g.fill(); } }
   /* the number plates */
-  const plates = all.slice(0, 4), used = []; g.textBaseline = 'alphabetic';
-  plates.forEach(([l, stop, col, n]) => {
-    const r = wide ? 8.3 : 6.4, f = l.phi, rows = [`pT ${l.pt.toFixed(1)} GeV`, `η ${l.eta.toFixed(2)}   φ ${l.phi.toFixed(2)}`.replace(/-/g, '−')], pw = 164, ph = 78; let x = cx + Math.cos(f) * r * k * (wide ? 1.15 : 1) - pw / 2, y = cy - Math.sin(f) * Math.min(r * k, h / 2 - 44) - ph / 2; x = Math.max(4, Math.min(w - pw - 4, x)); y = Math.max(4, Math.min(h - ph - 4, y));
-    for (let t = 0; t < 12; t++) { const u = used.find(q => Math.abs(q[0] - x) < pw + 6 && Math.abs(q[1] - y) < ph + 6); if (!u) break; y = u[1] + (y >= u[1] ? 1 : -1) * (ph + 8); if (y < 4) y = u[1] + ph + 8; if (y > h - ph - 4) { y = u[1] - ph - 8; } } used.push([x, y]);
+  const plates = all.slice(0, 4), pw = Math.min(164, Math.max(148, (w - 16) / 2)), ph = 78, r = wide ? 8.3 : 6.4; g.textBaseline = 'alphabetic';
+  const spots = spread(plates.map(([l]) => [cx + Math.cos(l.phi) * r * k * (wide ? 1.15 : 1) - pw / 2, cy - Math.sin(l.phi) * Math.min(r * k, h / 2 - 44) - ph / 2]), pw, ph, w, h);
+  /* a thin line ties each plate to its own track, for when several particles go the same way */
+  plates.forEach(([l, , col], i) => { const e0 = tips[i][tips[i].length - 1] || [0, 0], q = 1 - a, x0 = X(e0[0]) * a + (cx + Math.cos(l.phi) * 2 * k) * q, y0 = Y(e0[1]) * a + (cy - Math.sin(l.phi) * 2 * k) * q; g.globalAlpha = 0.4 * (1 - 0.6 * b); g.strokeStyle = col; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x0, y0); g.lineTo(spots[i][0] + pw / 2, spots[i][1] + ph / 2); g.stroke(); });
+  plates.forEach(([l, stop, col, n], pi) => {
+    const [x, y] = spots[pi], rows = [`pT ${l.pt.toFixed(1)} GeV`, `η ${l.eta.toFixed(2)}   φ ${l.phi.toFixed(2)}`.replace(/-/g, '−')];
     g.globalAlpha = 1 - 0.45 * b; g.fillStyle = '#12080ae6'; g.beginPath(); g.roundRect(x, y, pw, ph, 12); g.fill(); g.strokeStyle = col; g.lineWidth = 1.5; g.stroke(); g.fillStyle = col; g.textAlign = 'left'; g.font = `800 28px ${HEAD}`; g.fillText(n, x + 12, y + 28); g.fillStyle = '#fbf4ea'; g.font = '600 15px Barlow, sans-serif'; g.fillText(rows[0], x + 46, y + 26); g.font = '15px Barlow, sans-serif'; g.fillStyle = '#d8cec4'; g.fillText(rows[1], x + 12, y + 47); g.fillText(l.iso === undefined ? '' : `isolation ${l.iso.toFixed(2)}`, x + 12, y + 67); g.globalAlpha = 1; });
   /* imagined: the lens over the collision */
   if (b > 0.01) { const R = b * Math.min(3.9 * k, w * 0.3), q = info; g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fillStyle = '#070a26'; g.fill(); g.strokeStyle = '#fbf4ea'; g.lineWidth = 2.5; g.stroke(); g.clip(); const u = (now * 0.13) % 1, gap = (Math.cos(u * 6.283) * 0.5 + 0.5) * R * 0.5 + R * 0.16, off = (q?.b ?? 0.5) * R * 0.22, col = ['#ff4d5e', '#4be37a', '#4f8dff'];
