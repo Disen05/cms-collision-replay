@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Export real events from 2016 NanoAOD files for the CMS collision replay page.
+
+Read only: it opens your .root files, reads some columns, and writes one small JSON file.
+
+  python3 export_events.py -n 200 -o events2016.json /path/to/SingleMuon_Run2016H/*.root
+
+It takes the first events that fired HLT_IsoMu24 or HLT_IsoTkMu24 and have at least two muons
+with pT > 3 GeV. It does NOT apply the Z selection, so the page can show which cut removes each event.
+Use --any to drop the trigger requirement as well. GoldenJSON is not applied here.
+"""
+import argparse, json, ROOT
+
+ap = argparse.ArgumentParser()
+ap.add_argument("files", nargs="+")
+ap.add_argument("-n", type=int, default=200, help="number of events to write")
+ap.add_argument("-o", default="events2016.json")
+ap.add_argument("--any", action="store_true", help="do not require the trigger")
+a = ap.parse_args()
+
+chain = ROOT.TChain("Events")
+for f in a.files:
+    chain.Add(f)
+have = {b.GetName() for b in chain.GetListOfBranches()}
+need = ["run", "luminosityBlock", "event", "PV_x", "PV_y", "PV_z", "PV_npvs", "MET_pt", "MET_phi",
+        "nMuon", "Muon_pt", "Muon_eta", "Muon_phi", "Muon_charge", "Muon_tightId", "Muon_pfRelIso04_all",
+        "nElectron", "Electron_pt", "Electron_eta", "Electron_phi", "Electron_charge",
+        "nJet", "Jet_pt", "Jet_eta", "Jet_phi", "Jet_jetId"]
+missing = [b for b in need if b not in have]
+if missing:
+    raise SystemExit("These columns are not in the file: " + ", ".join(missing))
+hlt = [b for b in ("HLT_IsoMu24", "HLT_IsoTkMu24") if b in have]
+if not hlt and not a.any:
+    raise SystemExit("No HLT_IsoMu24 / HLT_IsoTkMu24 column. Is this SingleMuon 2016? Use --any to go on without it.")
+chain.SetBranchStatus("*", 0)
+for b in need + hlt:
+    chain.SetBranchStatus(b, 1)
+
+R = lambda x, n=4: round(float(x), n)
+out, seen = [], 0
+for e in chain:
+    seen += 1
+    fired = [h for h in hlt if getattr(e, h)]
+    if not fired and not a.any:
+        continue
+    mu = [i for i in range(e.nMuon) if e.Muon_pt[i] > 3]
+    if len(mu) < 2:
+        continue
+    out.append({
+        "run": int(e.run), "ls": int(e.luminosityBlock), "event": int(e.event), "npv": int(e.PV_npvs),
+        "pv": [R(e.PV_x / 100, 5), R(e.PV_y / 100, 5), R(e.PV_z / 100, 5)],          # cm to m
+        "hlt": fired, "met": [R(e.MET_pt, 1), R(e.MET_phi, 3)],
+        "mu": [[R(e.Muon_pt[i]), R(e.Muon_eta[i]), R(e.Muon_phi[i]), int(e.Muon_charge[i]),
+                int(bool(e.Muon_tightId[i])), R(e.Muon_pfRelIso04_all[i])] for i in mu],
+        "el": [[R(e.Electron_pt[i]), R(e.Electron_eta[i]), R(e.Electron_phi[i]), int(e.Electron_charge[i])]
+               for i in range(e.nElectron) if e.Electron_pt[i] > 7],
+        # Jet_jetId bit 2 = tight ID in the 2016 UL samples
+        "jet": [[R(e.Jet_pt[i], 1), R(e.Jet_eta[i], 3), R(e.Jet_phi[i], 3)]
+                for i in range(e.nJet) if e.Jet_pt[i] > 20 and int(e.Jet_jetId[i]) & 2],
+    })
+    if len(out) >= a.n:
+        break
+json.dump({"format": "cms-replay-nano/1", "read": seen, "trigger": not a.any, "events": out}, open(a.o, "w"), separators=(",", ":"))
+print(f"read {seen} events, wrote {len(out)} to {a.o}")
