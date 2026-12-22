@@ -65,12 +65,17 @@ export function backdrop(c, events, cham) {
   for (const e of events) for (const m of e.mu.slice(0, 2)) { const p = far(pathOf(m, e.vtx[0], 'mu')); if (p.pts.length < 3) continue; g.strokeStyle = '#ffd9a007'; g.lineWidth = 9; curve(g, p, 1, X, Y); g.strokeStyle = '#ffe9c41f'; g.lineWidth = 1.2; curve(g, p, 1, X, Y); }
 }
 
+/* fallback for tiny screens: a plain grid of places, each plate takes the nearest one left */
+function grid(want, pw, ph, w, h, gap) {
+  const cols = Math.max(1, Math.floor((w - 8 + gap) / (pw + gap))), rows = Math.max(Math.ceil(want.length / cols), Math.floor((h - 8 + gap) / (ph + gap))), sx = cols > 1 ? (w - 8 - pw) / (cols - 1) : 0, sy = rows > 1 ? (h - 8 - ph) / (rows - 1) : 0, S = []; for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) S.push([4 + i * sx, 4 + j * sy]);
+  return want.map(([a, b]) => { S.sort((p, q) => Math.hypot(p[0] - a, p[1] - b) - Math.hypot(q[0] - a, q[1] - b)); return S.shift(); });
+}
 /* give every plate the free place nearest to where it wants to be, so that no two ever overlap */
 export function spread(want, pw, ph, w, h, gap = 8) {
   const used = [], X1 = Math.max(4, w - pw - 4), Y1 = Math.max(4, h - ph - 4), free = (x, y) => used.every(u => Math.abs(u[0] - x) >= pw + gap || Math.abs(u[1] - y) >= ph + gap);
   for (const [a, b] of want) { const x0 = Math.max(4, Math.min(X1, a)), y0 = Math.max(4, Math.min(Y1, b)); let best = null, cost = Infinity;
     if (free(x0, y0)) best = [x0, y0]; else { const xs = [4, x0, X1], ys = [4, y0, Y1]; for (const u of used) { xs.push(u[0] - pw - gap, u[0] + pw + gap); ys.push(u[1] - ph - gap, u[1] + ph + gap); } for (const x of xs) for (const y of ys) { const c = Math.hypot((x - x0) * 1.3, y - y0); if (x >= 4 && x <= X1 && y >= 4 && y <= Y1 && c < cost && free(x, y)) { cost = c; best = [x, y]; } } }
-    used.push(best || [x0, y0]); }
+    if (!best) return grid(want, pw, ph, w, h, gap); used.push(best); }
   return used;
 }
 
