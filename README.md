@@ -13,6 +13,7 @@ Open it here: https://disen05.github.io/cms-collision-replay/
 - Follow 200 events through seven Z → μμ cuts. 39 survive.
 - Open your own CMS NanoAOD `.root` file and watch its collisions. Drop it on the page. It is read on your computer and is not uploaded.
 - Search for a collision by its event number.
+- Open the particle guide: a demo that sends eight particles through CMS, shows what each layer notices, and says which of them the real files hold.
 - Click anything to see whether it was measured, calculated, estimated, random or drawn.
 
 ## What is real and what is drawn

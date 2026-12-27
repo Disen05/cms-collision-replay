@@ -1,5 +1,6 @@
 /* What each particle is, how it showers, and where it crosses the silicon. No drawing in this file. */
 import { C } from './physics.js';
+import { REAL } from './guide.js';
 
 /* mass in GeV, ctau = average flight distance at rest in metres (PDG values, rounded) */
 export const KIND = {
@@ -10,6 +11,7 @@ export const KIND = {
   K: { name: 'Charged kaon', m: 0.49368, ctau: 3.71, does: 'Like a pion, but one of its quarks is a strange quark. It usually stops in the HCAL.' },
   p: { name: 'Proton', m: 0.93827, does: 'Three quarks, made fresh in the collision. It usually stops in the HCAL.' },
   had: { name: 'Charged hadron', m: 0.13957, ctau: 7.80, does: 'This file doesn’t say which hadron it was. Most are pions, so the pion mass is used here.' },
+  nu: { name: 'Neutrino', m: 0, does: 'It has no charge and almost never hits anything, so it leaves CMS without a trace. The missing sideways momentum is the only hint.' },
   neu: { name: 'Neutral hadron', m: 0.93957, does: 'A neutron or a neutral kaon. It leaves no track and shows up only in the HCAL. The neutron mass is used here.' }
 };
 export const species = i => { const u = (i * 0.6180339887) % 1; return u < 0.8 ? 'pi' : u < 0.93 ? 'K' : 'p'; };   // roughly the mix in LHC collisions
@@ -46,7 +48,7 @@ export function shower(pos, dir, E, t0, had, seed) {
   return segs;
 }
 /* where a thing on the screen comes from. Every card shows one of these, and single rows can have their own */
-export const ORIGIN = { measured: ['Measured', 'From the CMS file.', '#7be0b4'], calculated: ['Calculated', 'Worked out from the measured numbers.', '#ffe45c'], estimated: ['Estimated', 'From a simplified formula, so it is rough.', '#ffb072'], assumed: ['Assumed', 'Not in the file, so the usual case is used.', '#ffb072'], random: ['Random', 'Picked at random. Nobody measured this.', '#ff8d9d'], drawing: ['Drawing', 'Made from theory to help you picture it. Not data.', '#c5b8ff'], place: ['Real position', 'CMS’s own position for this part.', '#7be0b4'], shape: ['Simplified', 'The real part has a more complex shape.', '#c9bfb6'], simulated: ['Simulated', 'Made by a computer. This never happened.', '#8fc7ff'] };
+export const ORIGIN = { measured: ['Measured', 'From the CMS file.', '#7be0b4'], calculated: ['Calculated', 'Worked out from the measured numbers.', '#ffe45c'], estimated: ['Estimated', 'From a simplified formula, so it is rough.', '#ffb072'], assumed: ['Assumed', 'Not in the file, so the usual case is used.', '#ffb072'], random: ['Random', 'Picked at random. Nobody measured this.', '#ff8d9d'], drawing: ['Drawing', 'Made from theory to help you picture it. Not data.', '#c5b8ff'], place: ['Real position', 'CMS’s own position for this part.', '#7be0b4'], shape: ['Simplified', 'The real part has a more complex shape.', '#c9bfb6'], demo: ['Demo', 'Made for this guide. Not from a collision.', '#8fc7ff'], simulated: ['Simulated', 'Made by a computer. This never happened.', '#8fc7ff'] };
 /* rows for the inspector card */
 export function describe(P) {
   const k = KIND[P.sp], p = P.pt * Math.cosh(P.eta), E = Math.hypot(p, k.m), g = k.m ? E / k.m : 0, n = (x, d) => x.toFixed(d).replace('-', '−'), len = m => m >= 1000 ? n(m / 1000, m < 1e4 ? 1 : 0) + ' km' : m >= 1 ? n(m, m < 10 ? 1 : 0) + ' m' : n(m * 100, 1) + ' cm';
@@ -54,15 +56,15 @@ export function describe(P) {
   if (P.q) { const sag = 0.3 * 3.8 * 1.1 ** 2 / (8 * P.pt) * 1000; rows.push(['Bend', `circle of radius ${len(P.pt / (C * 3.8))}` + (P.pt > 0.8 ? `, ${sag < 10 ? n(sag, 1) : n(sag, 0)} mm off straight in the tracker` : ', so tight that it curls up'), 'calculated']); }
   if (k.m) { const d = 1 / (2 * g * g); rows.push(['Speed', g > 10 ? `${(100 * (1 - d)).toFixed(Math.min(10, Math.max(2, Math.ceil(-Math.log10(d)))))}% of light speed` : `${n(100 * p / E, 1)}% of light speed`, 'calculated']); } else rows.push(['Speed', 'light speed']);
   if (k.ctau) rows.push(['Average decay', `after ${len(p / k.m * k.ctau)} of flight`]);
-  rows.push(['Came from', P.from, 'assumed']); if (P.hits) rows.push(['Silicon layers', `${P.hits} crossed`, 'calculated']); if (P.rec) rows.push(['Muon chamber points', `${P.rec} recorded by CMS`]);
-  return { title: k.name + (P.q ? (P.q > 0 ? ' +' : ' −') : ''), does: k.does, rows };
+  if (P.demo) rows.push(['In real data', REAL[P.demo.real][0] + '. ' + REAL[P.demo.real][1]], ['CMS sees', P.demo.how]); else rows.push(['Came from', P.from, 'assumed']); if (P.hits) rows.push(['Silicon layers', `${P.hits} crossed`, 'calculated']); if (P.rec) rows.push(['Muon chamber points', `${P.rec} recorded by CMS`]);
+  return { title: (P.demo ? P.demo.name : k.name) + (P.q ? (P.q > 0 ? ' +' : ' −') : ''), does: k.does, rows };
 }
 /* cards for everything that isn't a particle: what it is, and what is known about this very one */
 const REG = [[768, 'pixel barrel'], [336, 'pixel endcap'], [336, 'pixel endcap'], [3492, 'inner barrel'], [6288, 'outer barrel'], [552, 'inner disk'], [552, 'inner disk'], [3776, 'endcap'], [3776, 'endcap']];
 const num = (x, d = 1) => x.toFixed(d).replace('-', '−'), place = v => { const r = Math.hypot(v.x, v.y); return [['Here', `${num(r, r < 1 ? 2 : 1)} m from the beam, ${num(Math.abs(v.z), 1)} m along it`], ['Direction', `η ${num(Math.asinh(v.z / Math.max(r, 1e-3)), 2)}, φ ${num(Math.atan2(v.y, v.x), 2)}`]]; };
 export const NAME = { tracker: 'Silicon tracker', ecal: 'ECAL crystals', hcal: 'HCAL', solenoid: 'Solenoid magnet', yoke: 'Iron yoke', chambers: 'Muon chamber', pipe: 'Beam pipe' };
 export function thingName(o) {
-  if (o.type === 'particle') return KIND[o.p.sp].name + (o.p.q ? (o.p.q > 0 ? ' +' : ' −') : ''); if (o.type === 'part') return o.k === 'hcal' && o.part === 'forward' ? 'Forward calorimeter' : NAME[o.k];
+  if (o.type === 'particle') return (o.p.demo ? o.p.demo.name : KIND[o.p.sp].name) + (o.p.q ? (o.p.q > 0 ? ' +' : ' −') : ''); if (o.type === 'part') return o.k === 'hcal' && o.part === 'forward' ? 'Forward calorimeter' : NAME[o.k];
   return { module: 'Silicon module', chamber: 'Muon chamber', vertex: 'Collision point', bunch: 'Proton bunch', met: 'Missing momentum', jet: 'Jet', tower: 'Energy deposit' }[o.type];
 }
 export function describeAny(o) {

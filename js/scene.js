@@ -112,9 +112,9 @@ export function createScene(host) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aT', new THREE.Float32BufferAttribute(T, 1)); g.setAttribute('aC', new THREE.Float32BufferAttribute(K, 3)); g.setAttribute('aO', new THREE.Float32BufferAttribute(O, 3)); g.setIndex(I);
     const m = new THREE.Mesh(g, timed({ tube: 1 })); if (r > 0.03) m.material.depthTest = false; m.frustumCulled = false; m.renderOrder = TOP + 3; group.add(m);
   }
-  function towers(group, hits, color, size) {                               // one box per deposit, pointing away from the collision, length grows with energy
+  function towers(group, hits, color, size, long = 1) {                               // one box per deposit, pointing away from the collision, length grows with energy
     if (!hits.length) return; const g = new THREE.BoxGeometry(1, 1, 1); g.translate(0, 0, 0.5); const n = hits.length, T = new Float32Array(n), K = new Float32Array(n * 3), M = new THREE.InstancedMesh(g, timed({ alpha: 0.85 }), n), o = new THREE.Object3D(), c = new THREE.Color(color);
-    hits.forEach(([e, x, y, z], i) => { const d = Math.hypot(x, y, z), L = Math.min(1.5, 0.07 * Math.sqrt(e) + 0.02); o.position.set(x, y, z); o.lookAt(x * 2, y * 2, z * 2); o.scale.set(size, size, L); o.updateMatrix(); M.setMatrixAt(i, o.matrix); T[i] = d / C; K.set([c.r, c.g, c.b], i * 3); });
+    hits.forEach(([e, x, y, z], i) => { const d = Math.hypot(x, y, z), L = long * Math.min(1.5, 0.07 * Math.sqrt(e) + 0.02); o.position.set(x, y, z); o.lookAt(x * 2, y * 2, z * 2); o.scale.set(size, size, L); o.updateMatrix(); M.setMatrixAt(i, o.matrix); T[i] = d / C; K.set([c.r, c.g, c.b], i * 3); });
     g.setAttribute('aT', new THREE.InstancedBufferAttribute(T, 1)); g.setAttribute('aC', new THREE.InstancedBufferAttribute(K, 3)); M.frustumCulled = false; M.renderOrder = TOP + 1; group.add(M);
   }
   function litBoxes(group, list, color) {
@@ -153,10 +153,17 @@ export function createScene(host) {
     const lit = [];
     e.mu.forEach((m, i) => { const p = muonPath(m, m.pos || v0); tube(G.muons, p, COL.mu, 0.045); { const P = note('muons', 'mu', p, m, { color: COL.mu, v: m.v, rec: m.pts?.length || 0, lep: true }); (m.pts || []).forEach(x => { let k = 0, best = 9; p.pts.forEach((y, j) => { const d = Math.hypot(y[0] - x[0], y[1] - x[1], y[2] - x[2]); if (d < best) { best = d; k = j; } }); si.push({ p: [...x, p.t[k]], c: '#ffffff', s: 0.05, w: 1 }); }); m.part = P; } lit.push(...crossed(p).map(x => ({ ...x, by: m }))); if (!lead && i === 0) lead = p; });
     e.el.forEach(l => { if (l.pt < 5) return; const p = propagate(l.pos || v0, l.pt, l.eta, l.phi, l.q, 'em'); tube(G.electrons, p, COL.e, 0.04); { const P = note('electrons', 'e', p, l, { color: COL.e, v: l.v, lep: true }); sprout(P, p, false); l.part = P; } em.push(deposit(p, l.pt * Math.cosh(l.eta))); if (!lead) lead = p; });
+    /* the particle guide. A particle without charge leaves no track, so its way is dashed */
+    for (const d of e.demo || []) {
+      const p = propagate(v0, d.pt, d.eta, d.phi, d.q, d.stop, 0.09), group = d.sp === 'mu' || d.sp === 'nu' ? 'muons' : d.stop === 'em' ? 'electrons' : 'hadrons'; p.color = d.color;
+      if (d.q) tube(G[group], p, d.color, 0.05); else for (let i = 0; i + 3 < p.pts.length; i += 5) tube(G[group], { pts: p.pts.slice(i, i + 4), t: p.t.slice(i, i + 4) }, d.color, 0.036);
+      const P = note(group, d.sp, p, d, { color: d.color, demo: d, tag: host.clientWidth < 620 ? d.sym : `${d.name} ${d.sym}` }); if (d.stop !== 'mu') { sprout(P, p, d.stop === 'had'); (d.stop === 'em' ? em : hd).push(deposit(p, d.pt)); }
+      if (d.sp === 'mu') { lit.push(...crossed(p).map(x => ({ ...x, by: d }))); } if (!lead) lead = p;
+    }
     if (!lead && had.length) lead = had[0];
     dots(G.silicon, si); litModules(G.silicon, si); lines(G.showers, sh, 0.8); makeHeads();
-    parts.filter(p => p.lep && p.pt > 7).slice(0, 5).forEach(p => { const t = document.createElement('span'); t.className = 'lab p'; t.style.color = p.color; t.textContent = `${p.sp === 'mu' ? 'μ' : 'e'}${p.q > 0 ? '⁺' : '⁻'} ${p.pt.toFixed(0)} GeV`; host.append(t); tags.push({ el: t, p }); });
-    shown = { em, hd, lit, jets: [], met: e.met, ev: e }; towers(G.ecal, em, COL.ecal, 0.035); towers(G.hcal, hd, COL.hcal, 0.1); litBoxes(G.hits, lit, COL.mu);
+    parts.filter(p => p.demo || p.lep && p.pt > 7).slice(0, e.demo ? 8 : 5).forEach(p => { const t = document.createElement('span'); t.className = 'lab p'; t.style.color = p.color; t.textContent = p.tag || `${p.sp === 'mu' ? 'μ' : 'e'}${p.q > 0 ? '⁺' : '⁻'} ${p.pt.toFixed(0)} GeV`; host.append(t); tags.push({ el: t, p }); });
+    shown = { em, hd, lit, jets: [], met: e.met, ev: e }; towers(G.ecal, em, COL.ecal, e.demo ? 0.24 : 0.035); towers(G.hcal, hd, COL.hcal, e.demo ? 0.32 : 0.1, e.demo ? 3 : 1); litBoxes(G.hits, lit, COL.mu);
     for (const j of e.cones || e.jets) { if (j[0] < 30) continue; const L = Math.abs(j[1]) > 2 ? 3.0 : 1.7, R = Math.min(0.42 * L / Math.cosh(j[1]) * 1.3, 0.75), g = new THREE.ConeGeometry(R, L, 28, 1, true); g.translate(0, -L / 2, 0); g.rotateX(-Math.PI / 2); const m = fade(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: COL.jet, side: THREE.DoubleSide })), 4.5, 0.13); m.position.set(...v0); m.lookAt(dir(j[1], j[2]).add(m.position)); m.userData.jet = j; G.jets.add(m); }
     if (e.met[0] > 5) { const L = Math.min(4, 0.4 + e.met[0] / 22), d = dir(0, e.met[1]), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d); const s = fade(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, L, 10), new THREE.MeshBasicMaterial({ color: COL.met, depthTest: false })), 9, 0.9), h = fade(new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 14), new THREE.MeshBasicMaterial({ color: COL.met, depthTest: false })), 9, 0.9); s.quaternion.copy(q); h.quaternion.copy(q); s.position.copy(d).multiplyScalar(L / 2); h.position.copy(d).multiplyScalar(L); G.met.add(s, h); }
     const vg = new THREE.BufferGeometry(), vc = []; e.vtx.forEach((v, i) => { const c = new THREE.Color(i === e.pv ? '#ffffff' : COL.pu); vc.push(c.r, c.g, c.b); }); vg.setAttribute('position', new THREE.Float32BufferAttribute(e.vtx.flat(), 3)); vg.setAttribute('color', new THREE.Float32BufferAttribute(vc, 3));
@@ -176,9 +183,9 @@ export function createScene(host) {
 
   const look = { mode: 'cut', op: 1 };
   /* ---- camera ---- */
-  const VIEW = { 1: [[21, 11, 23], [0, -2.4, 0]], 2: [[0.01, 0, 31], [0, -2.4, 0]], 3: [[36, 2.7, 0.01], [0, -2.6, 0]], 4: [[1.5, 0.8, 1.7], [0, -0.1, 0]] };
+  const VIEW = { 1: [[21, 11, 23], [0, -2.4, 0]], 2: [[0.01, 0, 31], [0, -2.4, 0]], 3: [[36, 2.7, 0.01], [0, -2.6, 0]], 4: [[1.5, 0.8, 1.7], [0, -0.1, 0]], 6: [[0.01, 0, 27], [0, -1.1, 0]] };
   let fly = null, ride = false;
-  function view(n, now) { ride = n === 5; if (ride) return; const [p, a] = VIEW[n], k = n === 4 ? 1 : Math.max(1, 1.42 / camera.aspect) , to = new THREE.Vector3(...p).multiplyScalar(k), at = new THREE.Vector3(...a); if (now) { camera.position.copy(to); ctl.target.copy(at); fly = null; } else fly = { p0: camera.position.clone(), a0: ctl.target.clone(), to, at, u: 0 }; }
+  function view(n, now) { ride = n === 5; if (ride) return; const [p, a] = VIEW[n], k = n === 4 ? 1 : Math.max(1, 1.42 / camera.aspect) , to = new THREE.Vector3(...p).multiplyScalar(k), at = new THREE.Vector3(...a); if (n === 6) { if (camera.aspect > 1.2) { to.x += 3.1; at.x += 3.1; } else at.y = to.y = -4.2; } if (now) { camera.position.copy(to); ctl.target.copy(at); fly = null; } else fly = { p0: camera.position.clone(), a0: ctl.target.clone(), to, at, u: 0 }; }
   renderer.domElement.addEventListener('pointerdown', () => { fly = null; ride = false; });
   const labels = [['Tracker', 'tracker', 0.8, 0.9], ['ECAL', 'ecal', 1.42, -1.6], ['HCAL', 'hcal', 2.3, 2.4], ['Solenoid', 'solenoid', 3.35, -3.6], ['Iron yoke', 'yoke', 5.6, 4.0], ['Muon chambers', 'chambers', 7.2, -1.2]].map(([t, k, r, z]) => { const el = document.createElement('span'); el.className = 'lab'; el.textContent = t; host.append(el); return { el, k, r, z, p: new THREE.Vector3() }; });
   let showLab = true; const pv = new THREE.Vector3();
@@ -192,7 +199,7 @@ export function createScene(host) {
     if (!saved) ctl.update(); aim(); draw();
     const w = host.clientWidth, h = host.clientHeight, far = camera.position.length() > 6 && !ride && w > 620;
     const la = cut.uMid.value + Math.max(cut.uHalf.value, 0) + 0.02, slice = cut.uZ.value.y < 9; for (const l of labels) { const a = slice ? 2.2 : la; l.p.set(l.r * Math.cos(a), l.r * Math.sin(a), slice ? cut.uZ.value.x * 1.2 : l.z); pv.copy(l.p).project(camera); const vis = showLab && far && layers[l.k].visible && pv.z < 1; l.el.style.display = vis ? '' : 'none'; if (vis) l.el.style.transform = `translate(${((pv.x + 1) / 2 * w).toFixed(1)}px,${((1 - pv.y) / 2 * h).toFixed(1)}px)`; }
-    for (const g of tags) { const T = g.p.path.t, x = uT.value > 0.8 && on[g.p.group] && showLab ? at(g.p.path, Math.min(uT.value, T[T.length - 1])) : null; if (x) pv.set(...x).project(camera); const v = x && pv.z < 1 && Math.abs(pv.x) < 0.95 && Math.abs(pv.y) < 0.95; g.el.style.display = v ? '' : 'none'; if (v) g.el.style.transform = `translate(${((pv.x + 1) / 2 * w + 11).toFixed(1)}px,${((1 - pv.y) / 2 * h - 22).toFixed(1)}px)`; }
+    for (const g of tags) { const T = g.p.path.t, x = uT.value > 0.8 && on[g.p.group] && showLab ? at(g.p.path, Math.min(uT.value, T[T.length - 1])) : null; if (x) pv.set(...x).project(camera); const v = x && pv.z < 1 && Math.abs(pv.x) < 0.95 && Math.abs(pv.y) < 0.95; g.el.style.display = v ? '' : 'none'; if (!v) continue; const X = (pv.x + 1) / 2 * w, Y = (1 - pv.y) / 2 * h; if (!g.p.demo) { g.el.style.transform = `translate(${(X + 11).toFixed(1)}px,${(Y - 22).toFixed(1)}px)`; continue; } pv.set(...g.p.path.pts[0]).project(camera); const dx = X - (pv.x + 1) / 2 * w, dy = Y - (1 - pv.y) / 2 * h, q = Math.hypot(dx, dy) || 1; g.w ||= g.el.offsetWidth; g.el.style.transform = `translate(${Math.max(4, Math.min(w - g.w - 6, X + dx / q * (g.w / 2 + 12) - g.w / 2)).toFixed(1)}px,${(Y + dy / q * 26 - 12).toFixed(1)}px)`; }
     const H = renderer.domElement.height / (2 * Math.tan(camera.fov * D2 / 2)); for (const g of [G.silicon, G.heads]) for (const o of g.children) if (o.material.uniforms.uH) o.material.uniforms.uH.value = H;
   }
   /* ---- choosing a particle ---- */
