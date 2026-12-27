@@ -145,6 +145,10 @@ export function propagate(pos, pt, eta, phi, q, stop, step = 0.06) {
 /* A muon: NanoAOD gives its momentum, direction and charge, and the curve follows from them. */
 export const muonPath = (m, pos) => propagate(pos, m.pt, m.eta, m.phi, m.q, 'mu');
 
+/* NanoAOD also lists a lone muon, electron or photon as a jet. A jet that gets most of its pT from them is not drawn as a cone.
+   Only the picture uses this. The jet veto below still counts with its own rule. */
+export const cones = e => e.jets.filter(j => [...e.mu, ...e.el, ...e.neutrals.filter(k => k.em && k.pho)].reduce((s, l) => s + (dR(l, { eta: j[1], phi: j[2] }) < 0.4 ? l.pt : 0), 0) < 0.6 * j[0]);
+
 /* ---------- the selection, one cut at a time ---------- */
 export function evaluate(ev) {
   const S = [], c = CUT, fmt = x => x.toFixed(1); let pool = ev.mu.slice(), ok = true, res = { steps: S, pass: false, failAt: -1, m: null };

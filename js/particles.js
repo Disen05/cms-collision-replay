@@ -45,14 +45,16 @@ export function shower(pos, dir, E, t0, had, seed) {
   }
   return segs;
 }
+/* where a thing on the screen comes from. Every card shows one of these, and single rows can have their own */
+export const ORIGIN = { measured: ['Measured', 'From the CMS file.', '#7be0b4'], calculated: ['Calculated', 'Worked out from the measured numbers.', '#ffe45c'], estimated: ['Estimated', 'From a simplified formula, so it is rough.', '#ffb072'], assumed: ['Assumed', 'Not in the file, so the usual case is used.', '#ffb072'], random: ['Random', 'Picked at random. Nobody measured this.', '#ff8d9d'], drawing: ['Drawing', 'Made from theory to help you picture it. Not data.', '#c5b8ff'], place: ['Real position', 'CMS’s own position for this part.', '#7be0b4'], shape: ['Simplified', 'The real part has a more complex shape.', '#c9bfb6'], simulated: ['Simulated', 'Made by a computer. This never happened.', '#8fc7ff'] };
 /* rows for the inspector card */
 export function describe(P) {
   const k = KIND[P.sp], p = P.pt * Math.cosh(P.eta), E = Math.hypot(p, k.m), g = k.m ? E / k.m : 0, n = (x, d) => x.toFixed(d).replace('-', '−'), len = m => m >= 1000 ? n(m / 1000, m < 1e4 ? 1 : 0) + ' km' : m >= 1 ? n(m, m < 10 ? 1 : 0) + ' m' : n(m * 100, 1) + ' cm';
-  const rows = [['Momentum', `${n(p, 1)} GeV, of which pT is ${n(P.pt, 1)}`], ['Direction', `η ${n(P.eta, 2)}, φ ${n(P.phi, 2)}`]];
-  if (P.q) { const sag = 0.3 * 3.8 * 1.1 ** 2 / (8 * P.pt) * 1000; rows.push(['Bend', `circle of radius ${len(P.pt / (C * 3.8))}` + (P.pt > 0.8 ? `, ${sag < 10 ? n(sag, 1) : n(sag, 0)} mm off straight in the tracker` : ', so tight that it curls up')]); }
-  if (k.m) { const d = 1 / (2 * g * g); rows.push(['Speed', g > 10 ? `${(100 * (1 - d)).toFixed(Math.min(10, Math.max(2, Math.ceil(-Math.log10(d)))))}% of light speed` : `${n(100 * p / E, 1)}% of light speed`]); } else rows.push(['Speed', 'light speed']);
+  const rows = [['Momentum', `${n(p, 1)} GeV, of which pT is ${n(P.pt, 1)}`, 'measured'], ['Direction', `η ${n(P.eta, 2)}, φ ${n(P.phi, 2)}`, 'measured']];
+  if (P.q) { const sag = 0.3 * 3.8 * 1.1 ** 2 / (8 * P.pt) * 1000; rows.push(['Bend', `circle of radius ${len(P.pt / (C * 3.8))}` + (P.pt > 0.8 ? `, ${sag < 10 ? n(sag, 1) : n(sag, 0)} mm off straight in the tracker` : ', so tight that it curls up'), 'calculated']); }
+  if (k.m) { const d = 1 / (2 * g * g); rows.push(['Speed', g > 10 ? `${(100 * (1 - d)).toFixed(Math.min(10, Math.max(2, Math.ceil(-Math.log10(d)))))}% of light speed` : `${n(100 * p / E, 1)}% of light speed`, 'calculated']); } else rows.push(['Speed', 'light speed']);
   if (k.ctau) rows.push(['Average decay', `after ${len(p / k.m * k.ctau)} of flight`]);
-  rows.push(['Came from', P.from]); if (P.hits) rows.push(['Silicon layers', `${P.hits} crossed (calculated)`]); if (P.rec) rows.push(['Muon chamber points', `${P.rec} recorded by CMS`]);
+  rows.push(['Came from', P.from, 'assumed']); if (P.hits) rows.push(['Silicon layers', `${P.hits} crossed`, 'calculated']); if (P.rec) rows.push(['Muon chamber points', `${P.rec} recorded by CMS`]);
   return { title: k.name + (P.q ? (P.q > 0 ? ' +' : ' −') : ''), does: k.does, rows };
 }
 /* cards for everything that isn't a particle: what it is, and what is known about this very one */
@@ -64,15 +66,15 @@ export function thingName(o) {
   return { module: 'Silicon module', chamber: 'Muon chamber', vertex: 'Collision point', bunch: 'Proton bunch', met: 'Missing momentum', jet: 'Jet', tower: 'Energy deposit' }[o.type];
 }
 export function describeAny(o) {
-  if (o.type === 'particle') return { ...describe(o.p), color: o.p.color, note: o.p.shower ? 'The shower is a toy drawing at true scale. The real one has far more particles.' : '', go: o.p.shower ? 'Look at its shower' : 'Look closer' };
-  const D = (does, rows, color = '#f1eee7', note = '') => ({ title: thingName(o), does, rows, color, note, go: 'Look closer' }), at = o.at ? place(o.at) : [];
+  if (o.type === 'particle') return { ...describe(o.p), src: 'measured', color: o.p.color, note: o.p.shower ? 'Its shower is random: a toy drawing at true scale. The real one has far more particles.' : '', go: o.p.shower ? 'Look at its shower' : 'Look closer' };
+  const src = { module: 'place', chamber: o.t !== undefined ? 'calculated' : 'place', vertex: 'measured', bunch: 'drawing', met: 'measured', jet: 'measured', tower: 'calculated', part: 'shape' }[o.type], D = (does, rows, color = '#f1eee7', note = '') => ({ src, title: thingName(o), does, rows, color, note, go: 'Look closer' }), at = o.at ? place(o.at) : [];
   switch (o.type) {
     case 'module': { let i = o.i, k = 0; while (i >= REG[k][0]) i -= REG[k++][0]; const px = k < 3; return D(`A thin sheet of silicon ${px ? 'divided into tiny pixels' : 'covered in fine strips'}. A charged particle passing through leaves a small electric signal, and that marks one point on its track.`, [['Region', REG[k][1]], ['Distance', `${num(o.r * 100, 0)} cm from the beam`], ['Fineness', px ? 'pixels of 0.10 × 0.15 mm' : 'strips 0.08 to 0.2 mm apart'], ['One of', '19,876 drawn here, at CMS’s own positions']], '#b8cdf0'); }
     case 'chamber': return D(o.csc ? 'A cathode strip chamber: thin gas gaps with wires and strips, used at the two ends where many particles arrive.' : 'A drift tube chamber: gas tubes with a wire inside. The time the charge takes to reach the wire tells where the muon passed.', [['Station', `${o.station} of 4, counting outwards`], ...at.slice(0, 1), ['This event', o.t !== undefined ? `reached by the ${num(o.by?.pt || 0, 0)} GeV muon at ${num(o.t)} ns` : 'no muon came through'], ['One of', o.csc ? '612 in the two ends' : '250 around the middle']], o.t !== undefined ? '#ffe45c' : '#d9dbe0', o.t !== undefined ? 'Which chambers a muon reaches is calculated from its curve.' : '');
     case 'vertex': return D('Where two protons met. The tracks all point back to it.', [['Position', `${num(o.z * 100, 1)} cm along the beam from the centre`], ['Same crossing', `${o.npv} collisions in this one instant`]], '#ffffff');
     case 'bunch': return D('A thin needle of protons moving at almost the speed of light. Most of them pass straight through the other bunch without touching anything.', [['Protons', 'about 100 billion'], ['Length', 'several centimetres'], ['Width', 'thinner than a hair. Drawn much fatter'], ['Moving', o.s > 0 ? 'to the positive side' : 'to the negative side']], o.s > 0 ? '#ff9f9f' : '#9fceff');
     case 'met': return D('Sideways momentum has to add up to zero. This arrow is what is missing from the sum. A neutrino would leave it, and so do small measurement errors.', [['Size', `${num(o.met[0])} GeV`], ['Direction', `φ ${num(o.met[1], 2)}`]], '#e58bff');
-    case 'jet': return D('A narrow spray of particles from one quark or gluon. The cone shows its direction, and its single particles aren’t stored in NanoAOD.', [['pT', `${num(o.jet[0], 0)} GeV`], ['Direction', `η ${num(o.jet[1], 2)}, φ ${num(o.jet[2], 2)}`]], '#ffb072', 'A muon or electron with little around it is also listed as a jet. The cuts leave those out when they count jets.');
+    case 'jet': return D('A narrow spray of particles from one quark or gluon. The cone shows its direction, and its single particles aren’t stored in NanoAOD.', [['pT', `${num(o.jet[0], 0)} GeV`], ['Direction', `η ${num(o.jet[1], 2)}, φ ${num(o.jet[2], 2)}`]], '#ffb072', 'The energy and direction are measured. The shape of the cone is a drawing.');
     case 'tower': return D(o.which === 'ecal' ? 'Energy left by an electron or a photon in the crystals. The box gets longer with energy.' : 'Energy left by hadrons in the brass and scintillator. The box gets longer with energy.', [['Energy', `${num(o.e)} GeV`], ...at], o.which === 'ecal' ? '#62e08c' : '#7da4ff');
   }
   const P = {
@@ -83,5 +85,5 @@ export function describeAny(o) {
     yoke: ['Steel that carries the magnetic field back around. The field points the other way here, so muons bend back. It also stops nearly everything that isn’t a muon.', [['Part', o.part === 'endcap' ? 'end disc' : 'barrel, one of five wheels'], ['Weight', 'most of the 14,000 tonnes of CMS']], '#ff6a72'],
     pipe: ['The proton beams travel inside this tube, in a vacuum. Around the collision point it is made of beryllium, a metal so light that particles hardly notice it.', [], '#c3ccd6']
   }[o.k];
-  return D(P[0], [...P[1], ...at], P[2], 'Shape simplified.');
+  return D(P[0], [...P[1], ...at], P[2], '');
 }

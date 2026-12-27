@@ -11,6 +11,9 @@ Open it here: https://disen05.github.io/cms-collision-replay/
 - Zoom from the detector down to the quarks inside the protons.
 - Pick a collision by its mass on the ruler at the bottom.
 - Follow 200 events through seven Z → μμ cuts. 39 survive.
+- Open your own CMS NanoAOD `.root` file and watch its collisions. Drop it on the page. It is read on your computer and is not uploaded.
+- Search for a collision by its event number.
+- Click anything to see whether it was measured, calculated, estimated, random or drawn.
 
 ## What is real and what is drawn
 
@@ -28,6 +31,7 @@ Then open http://localhost:8000. It needs internet for three.js and the fonts.
 
 - Events: CMS Collaboration, SingleMuon primary dataset in NANOAOD format from RunG of 2016, CERN Open Data Portal, DOI 10.7483/OPENDATA.CMS.DM27.QUP0 (CC0).
 - Chamber and module positions: iSpy WebGL by CMS outreach (MIT, see THIRD_PARTY.txt).
+- Reading ROOT files: JSROOT (MIT, see THIRD_PARTY.txt).
 - Inspired by the CMS, JUNO and TRIDENT event displays linked on the page.
 
 This is an educational page. It is not an official CMS product, and CMS and CERN do not endorse it.

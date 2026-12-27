@@ -2,7 +2,8 @@
 import * as P from './physics.js';
 import { COL } from './colors.js';
 import { Vector3 as Vec } from 'three';
-import { describeAny, thingName } from './particles.js';
+import { describeAny, thingName, ORIGIN } from './particles.js';
+import { yearOf } from './rootfile.js';
 import { fit, trail, ruler, drawPlay, backdrop, peel, funnelLayout, funnel, peakLayout, peak } from './story.js';
 let story = null, missName = null, explain = null;
 const $ = id => document.getElementById(id), el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
@@ -10,13 +11,16 @@ const press = (box, b) => box.querySelectorAll('button').forEach(x => x.setAttri
 const get = async (u, kind = 'json') => { const r = await fetch(u); if (!r.ok) throw Error(u + ' ' + r.status); return r[kind](); };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const T0 = -20, T1 = 36;
+const F = { root: null, at: 0, home: null, busy: false };                   // the opened .root file, if any
 let S = null, ready = false, src = 'nano', nano = [], runs = [], cur = null, res = null, simN = 0, T = T0, playing = false, speed = 1, dived = false, cham = [];
 
 /* ---------- turn each kind of event into the same shape ---------- */
-function fromSim(e) { return Object.assign(e, { title: P.PROC[e.proc].name, sub: `Simulated ${P.PROC[e.proc].name}, event ${e.n + 1}` }); }
+function fromSim(e) { return Object.assign(e, { cones: P.cones(e), title: P.PROC[e.proc].name, sub: `Simulated ${P.PROC[e.proc].name}, event ${e.n + 1}` }); }
 function fromNano(e, i) {
   const mu = e.mu.map(m => ({ pt: +m[0], eta: +m[1], phi: +m[2], q: m[3] > 0 ? 1 : -1, id: !!m[4], iso: +m[5] })).sort((a, b) => b.pt - a.pt);
-  return { kind: 'nano', n: i, event: +e.event, sqrts: 13000, mu, el: e.el.map(m => ({ pt: +m[0], eta: +m[1], phi: +m[2], q: m[3] > 0 ? 1 : -1 })), jets: e.jet.map(j => j.map(Number)), met: e.met.map(Number), vtx: [e.pv.map(Number)], pv: 0, npv: +e.npv, tracks: [], neutrals: [], trigOk: e.hlt.length > 0, sub: `Real CMS data, 2016. Run ${+e.run}, event ${+e.event}` };
+  const ev = { kind: 'nano', n: i, mc: !!e.mc, idx: e.idx, run: +e.run, event: /^\d+$/.test(e.event) ? String(e.event) : '0', sqrts: 13000, mu, el: e.el.map(m => ({ pt: +m[0], eta: +m[1], phi: +m[2], q: m[3] > 0 ? 1 : -1 })), jets: e.jet.map(j => j.map(Number)), met: e.met.map(Number), vtx: [e.pv.map(Number)], pv: 0, npv: +e.npv, tracks: [], neutrals: (e.pho || []).map(k => ({ em: true, pho: true, pt: +k[0], eta: +k[1], phi: +k[2], v: 0 })), trigOk: e.hlt.length > 0 };
+  if (F.root && e.idx !== undefined) { const t = F.root.trig; ev.trigNeed = t.join(' or ') || 'not in this file'; if (!t.length) { ev.trigOk = true; ev.trigShow = 'not in file'; } }
+  ev.sub = ev.mc ? `Simulated CMS event from an MC file, number ${ev.event}` : `Real CMS data${yearOf(ev.run) ? ', ' + yearOf(ev.run) : ''}. Run ${ev.run}, event ${ev.event}`; ev.cones = P.cones(ev); return ev;
 }
 
 /* ---------- show an event ---------- */
@@ -25,16 +29,16 @@ function show(e) {
   const L = (k, l) => ({ k, l }), legs = res.legs ? res.legs.map(l => L('mu', l)) : e.mu.length > 1 ? e.mu.slice(0, 2).map(l => L('mu', l)) : e.el.length > 1 ? e.el.slice(0, 2).map(l => L('e', l)) : null;
   const v = legs && P.add(...legs.map(({ k, l }) => P.p4(l.pt, l.eta, l.phi, k === 'mu' ? P.MMU : P.ME))), M = v && P.mass(v), y = v && P.rap(v), clean = legs && legs[0].l.q !== legs[1].l.q && legs.every(x => (x.l.iso ?? 0) < 0.15 && (x.k === 'e' || x.l.id)) && M > 12;
   e.legs = legs; e.M = M; const t = e.truth, xs = t ? P.fractions(t.M, t.y, e.sqrts) : clean ? P.fractions(M, y, e.sqrts) : null; e.lens = lensInfo(e, legs, clean, xs); S?.Q.setup(e.lens); S?.diveAt(e.vtx[e.pv] || [0, 0, 0]); $('miss').value = e.lens.b;
-  $('mval').replaceChildren(M ? fmt(M, M < 100 ? 2 : 1) : '–', M ? el('small', '', 'GeV') : ''); $('mlabel').textContent = !legs ? 'No lepton pair in this event' : `Mass of ${legs[0].k === 'mu' ? 'the two muons' : 'the two electrons'}${clean && Math.abs(M - P.MZ) < 5 ? ', close to a Z' : ''}`; $('sub').textContent = e.sub;
-  $('cuts').replaceChildren(...res.steps.map(s => { const li = el('li', s.state); li.title = s.need; li.append(el('i', '', { pass: '✓', fail: '✕', skip: '·' }[s.state]), el('b', '', s.name), el('span', '', s.state === 'skip' ? '' : s.name === 'Trigger' ? (e.trigOk ? 'fired' : 'silent') : s.val.replace(' left', ''))); li.children[1].style.fontWeight = 500; return li; }));
-  $('verdict').className = 'verdict' + (res.pass ? '' : ' no'); $('verdict').textContent = res.pass ? 'Kept. This one counts.' : `Removed by ${res.steps[res.failAt].name === 'Isolation' ? 'isolation' : 'the ' + res.steps[res.failAt].name + ' cut'}`;
+  $('mval').replaceChildren(M ? fmt(M, M < 100 ? 2 : 1) : '–', M ? el('small', '', 'GeV') : ''); $('mlabel').textContent = !legs ? `No lepton pair. ${holds(e)}` : `Mass of ${legs[0].k === 'mu' ? 'the two muons' : 'the two electrons'}${clean && Math.abs(M - P.MZ) < 5 ? ', close to a Z' : ''}`; $('sub').textContent = e.sub;
+  $('cuts').replaceChildren(...res.steps.map(s => { const li = el('li', s.state); li.title = s.need; li.append(el('i', '', { pass: '✓', fail: '✕', skip: '·' }[s.state]), el('b', '', s.name), el('span', '', s.state === 'skip' ? '' : s.name === 'Trigger' ? (e.trigShow || (e.trigOk ? 'fired' : 'silent')) : s.val.replace(' left', ''))); li.children[1].style.fontWeight = 500; return li; }));
+  $('verdict').className = 'verdict' + (res.pass ? '' : ' no'); $('verdict').textContent = res.pass ? 'Kept. This one counts.' : B.plain ? 'Not a Z → μμ event' : `Removed by ${res.steps[res.failAt].name === 'Isolation' ? 'isolation' : 'the ' + res.steps[res.failAt].name + ' cut'}`;
   if (e.kind === 'nano') { R.view = res.pass ? 'kept' : 'gone'; press($('rv'), $('rv').querySelector(`[data-r=${R.view}]`)); $('ruler').setAttribute('aria-valuenow', B.order.indexOf(e.n) + 1); $('ruler').setAttribute('aria-valuetext', label(e.n)); drawRuler(); } below.dirty = true;
 }
 /* what the zoom needs to know about this event */
 function lensInfo(e, legs, clean, xs) {
   const V = (eta, phi) => { const c = 1 / Math.cosh(eta), v = { x: Math.cos(phi) * c, y: Math.sin(phi) * c, z: Math.tanh(eta) }; return new Vec(v.x, v.y, v.z); }, nm = { mu: 'μ', e: 'e' }, sup = q => q > 0 ? '⁺' : '⁻', word = { q: 'a quark', 'q̄': 'an antiquark', g: 'a gluon', u: 'an up quark', d: 'a down quark', 'ū': 'an anti-up quark', 'd̄': 'an anti-down quark', b: 'a bottom quark' }, bare = s => (word[s] || s).replace(/^an? /, '');
   const id = Math.abs((e.event || e.n * 7919 + (e.seed || 0)) | 0), r1 = Math.abs(Math.sin(id * 12.9898) * 43758.5453) % 1, b = 0.15 + 0.95 * Math.sqrt(r1), all = legs && (clean || e.truth) ? legs : null;
-  const L = all ? all.map(({ k, l }) => ({ d: V(l.eta, l.phi), n: `${nm[k]}${sup(l.q)} ${l.pt.toFixed(0)} GeV`, c: k === 'mu' ? COL.mu : COL.e, k, q: l.q, l, mid: 0 })) : [], J = e.jets.filter(j => j[0] > 30).slice(0, 3).map(j => ({ d: V(j[1], j[2]), b: !!j[3] })), base = { seed: id, b, x: xs, legs: L, jets: J };
+  const L = all ? all.map(({ k, l }) => ({ d: V(l.eta, l.phi), n: `${nm[k]}${sup(l.q)} ${l.pt.toFixed(0)} GeV`, c: k === 'mu' ? COL.mu : COL.e, k, q: l.q, l, mid: 0 })) : [], J = e.cones.filter(j => j[0] > 30).slice(0, 3).map(j => ({ d: V(j[1], j[2]), b: !!j[3] })), base = { seed: id, b, x: xs, legs: L, jets: J };
   const none = { ...base, kind: 'scatter', init: ['q', 'g'], name: ['a quark', 'a gluon'].map(x => x.slice(2)), x: null, legs: [], mids: [], make: ['Partons fly out sideways', 'Which partons really met in this event is unknown. This is the most common kind of hard hit.'], out: ['A quark can’t travel alone', 'Each one drags a colour field behind it and turns into a jet of hadrons.'] }; while (none.jets.length < 2) none.jets = [...none.jets, { d: none.jets[0] ? none.jets[0].d.clone().negate() : V(0.3, r1 * 6), b: false }];
   const t = e.truth; if (!t && !clean) return none; const init = t ? t.init : ['q', 'q̄'], name = init.map(bare), the = init.map(x => word[x] || x).join(' and ').replace(/^./, c => c.toUpperCase()), Mv = t ? t.M : e.M, two = t && / /.test(t.mid);
   if (two) { const [n1, n2] = t.mid.split(' '), ax = L.length ? L[0].d.clone().add(new Vec(0, 0.4, 0)).normalize() : V(0.4, 1), col = { t: '#ff8a5c', 't̄': '#ff8a5c', W: '#c79bff', Z: '#ffd77a' }, ll = all ? L : [...e.mu.map(l => ({ k: 'mu', l })), ...e.el.map(l => ({ k: 'e', l }))].map(({ k, l }) => ({ d: V(l.eta, l.phi), n: `${nm[k]}${sup(l.q)} ${l.pt.toFixed(0)} GeV`, c: k === 'mu' ? COL.mu : COL.e }));
@@ -44,9 +48,12 @@ function lensInfo(e, legs, clean, xs) {
   const mu = legs ? legs[0].k === 'mu' : true; return { ...base, kind: 'one', init, name, the, mids: [{ n: Math.abs(Mv - P.MZ) < 15 ? 'Z boson' : 'virtual photon or Z', c: '#ffc74d', big: 1.2, d: V(0, 0) }], make: [Math.abs(Mv - P.MZ) < 15 ? 'A Z boson exists' : 'A virtual photon or Z exists', `The quark and antiquark are gone. Their energy is now ${fmt(Mv)} GeV of mass in one particle. A Z lives about 3 × 10⁻²⁵ s, too short for any detector to see.`], out: [`It turns into two ${mu ? 'muons' : 'electrons'}`, `They fly off along the directions ${e.kind === 'sim' ? 'the generator gave them' : 'CMS measured'}. They don’t feel the strong force, so they leave the mess untouched.`] };
 }
 
+/* what an event holds, in words */
+const many = (n, w) => n ? `${n} ${w}${n > 1 ? 's' : ''}` : '', holds = e => { const l = [many(e.mu.length, 'muon'), many(e.el.length, 'electron'), many(e.neutrals.filter(k => k.pho).length, 'photon'), many(e.cones.filter(j => j[0] > 30).length, 'jet')].filter(Boolean); return l.length ? l.join(', ').replace(/^./, c => c.toUpperCase()) : 'Nothing energetic in it'; };
 /* ---------- one card for everything you can click ---------- */
+const chip = (k, long) => { const mc = cur?.kind === 'sim' || cur?.mc, o = ORIGIN[mc && k === 'measured' ? 'simulated' : k], s = el('span', long ? 'org' : 'org sm'), b = el('b', '', o[0]); s.style.setProperty('--c', o[2]); s.append(b); if (long) s.append(' ' + o[1]); else s.title = o[1]; return s; };
 function card(d, zoom) {
-  $('ct').textContent = d.title; $('ct').style.color = d.color; $('cd').textContent = d.does; $('cd').hidden = !d.does; $('cdl').replaceChildren(...d.rows.flatMap(([a, b]) => [el('dt', '', a), el('dd', '', b)])); $('cn').textContent = d.note || ''; $('cn').hidden = !d.note; $('cz').hidden = !!zoom; $('cz').textContent = d.go || 'Look closer'; $('card').hidden = false; $('card').scrollTop = 0;
+  $('ct').textContent = d.title; $('ct').style.color = d.color; $('cd').textContent = d.does; $('cd').hidden = !d.does; $('cdl').replaceChildren(...d.rows.flatMap(([a, b, k]) => { const v = el('dd', '', b); if (k && k !== d.src) v.append(' ', chip(k)); return [el('dt', '', a), v]; })); $('co').replaceChildren(d.src ? chip(d.src, true) : ''); $('cn').textContent = d.note || ''; $('cn').hidden = !d.note; $('cz').hidden = !!zoom; $('cz').textContent = d.go || 'Look closer'; $('card').hidden = false; $('card').scrollTop = 0;
 }
 function inspect(o) { S?.select(o); S?.Q.select(null); $('card').hidden = true; if (o) card(describeAny(o)); }
 function inspectQ(w) { S.Q.select(w); card(explain(w, cur.lens, cur.sqrts), true); }
@@ -90,7 +97,7 @@ function setT(t) {
 }
 let last = performance.now(), stageSeen = true;
 function frame(now) {
-  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; requestAnimationFrame(frame); below(now / 1000, dt); if (!stageSeen || !ready) return;
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; requestAnimationFrame(frame); if (F.busy) return; below(now / 1000, dt); if (!stageSeen || !ready) return;
   if (Z.on) zoomStep(dt); else if (playing) {
     const a = T; let b = T + dt * speed * (T < 0 ? 7 : T < 4.5 ? 1.7 : 4.2);
     if (a < 0 && b >= 0 && S && !dived) { setT(0); enter(); } else { if (b >= T1) b = T1; setT(b); if (b >= T1) setPlay(false); }
@@ -99,7 +106,7 @@ function frame(now) {
 }
 
 /* ---------- below the 3D view ---------- */
-const LO = P.CUT.mZ - P.CUT.window, HI = P.CUT.mZ + P.CUT.window, NAMES = ['Trigger', 'Tight ID', 'Isolation', 'pT and η', 'Opposite charge', 'Mass window', 'Jet veto'], seen = {}, B = { ps: 0, auto: true, goal: null, ft: -1, pt: -1, lay: null, play: null, evs: [], items: [], hotF: null, hotP: null, order: [] };
+const LO = P.CUT.mZ - P.CUT.window, HI = P.CUT.mZ + P.CUT.window, NAMES = ['Trigger', 'Tight ID', 'Isolation', 'pT and η', 'Opposite charge', 'Mass window', 'Jet veto'], seen = {}, B = { ps: 0, plain: false, auto: true, goal: null, ft: -1, pt: -1, lay: null, play: null, evs: [], items: [], hotF: null, hotP: null, order: [] };
 const PT = ['For each particle, the file holds only its momentum, direction, charge and a few quality numbers. There are no curves in it, and no picture.', 'Those few numbers are enough to redraw each path. The magnetic field bends a muon by a known amount, so its curve, its hits and the mass of the pair all follow from them.', 'Nobody saw this part. Quarks and gluons never reach a detector, so the picture comes from the theory. Only the outgoing directions and the mass tie it to this event.'];
 function below(now, dt) {
   if (seen.peel && cur) { if (B.goal !== null) { const d = B.goal - B.ps; B.ps += Math.sign(d) * Math.min(Math.abs(d), dt * 0.9); if (Math.abs(d) < 0.005) B.goal = null; } else if (B.auto && !calm) { B.hold = (B.hold || 0) + dt; if (B.hold > 2.6) { B.hold = 0; if (B.ps < 1.99) B.goal = Math.round(B.ps) + 1; else B.auto = false; } }
@@ -156,10 +163,10 @@ $('mode').onclick = e => { if (e.target.dataset.m) { press($('mode'), e.target);
 $('cutb').onclick = () => $('cutbox').classList.toggle('open'); const opts = v => { $('opts').hidden = !v; $('optb').setAttribute('aria-expanded', v); }; $('optb').onclick = () => opts($('opts').hidden); $('ox').onclick = () => opts(false); $('cx').onclick = () => inspect(null); $('cz').onclick = () => { setPlay(false); if (T < T1 && $('cz').textContent.includes('shower')) setT(T1); S?.closer(); };
 /* ---------- the mass ruler: point at a dot to preview it, click to open it. No need to hit the dot exactly, the nearest one is taken ---------- */
 const R = { hot: null, dots: [], view: 'kept' }, slim = matchMedia('(max-width:900px)'), touchy = matchMedia('(pointer:coarse)').matches;
-function drawRuler() { const c = $('ruler'); if (!c.clientWidth || !nano.length) return; R.dots = ruler(c, B.evs, B.items, NAMES, LO, HI, slim.matches ? R.view : '', R.hot, cur?.kind === 'nano' ? cur.n : -1); }
+function drawRuler() { const c = $('ruler'); if (!c.clientWidth || !nano.length) return; const now = cur?.kind === 'nano' ? cur.n : -1; R.dots = B.plain ? ruler(c, [], B.items.map(q => ({ i: q.i, failAt: q.group })), GROUP, LO, HI, 'gone', R.hot, now, '#ffcf8a') : ruler(c, B.evs, B.items, NAMES, LO, HI, slim.matches ? R.view : '', R.hot, now); }
 function peekAt(i) {
-  if (i === R.hot) return; R.hot = i; drawRuler(); const p = $('peek'), q = R.dots.find(d => d.i === i); p.hidden = !q; if (!q) return; const e = nano[i], r = runs[i], c = $('pkc'), k = Math.min(2, devicePixelRatio || 1); c.width = 182 * k; c.height = 118 * k; const g = c.getContext('2d'); g.scale(k, k); trail(g, e, 182, 118, 1.25, r.pass);
-  $('pkm').className = 'num' + (r.pass ? '' : ' no'); $('pkm').textContent = r.pass ? `${fmt(r.m)} GeV` : NAMES[r.failAt]; const act = cur?.kind === 'nano' && cur.n === i ? 'Showing now' : touchy ? 'Let go to open' : 'Click to open'; $('pkt').textContent = (r.pass ? '' : 'Removed by this cut. ') + act;
+  if (i === R.hot) return; R.hot = i; drawRuler(); const p = $('peek'), q = R.dots.find(d => d.i === i); p.hidden = !q; if (!q) return; const e = nano[i], r = runs[i], c = $('pkc'), k = Math.min(2, devicePixelRatio || 1); c.width = 182 * k; c.height = 118 * k; const g = c.getContext('2d'); g.scale(k, k); trail(g, e, 182, 118, 1.25, r.pass || B.plain);
+  $('pkm').className = 'num' + (r.pass || B.plain ? '' : ' no'); $('pkm').textContent = B.plain ? GROUP[group(e)] : r.pass ? `${fmt(r.m)} GeV` : NAMES[r.failAt]; const act = cur?.kind === 'nano' && cur.n === i ? 'Showing now' : touchy ? 'Let go to open' : 'Click to open'; $('pkt').textContent = (B.plain ? holds(e) + '. ' : r.pass ? '' : 'Removed by this cut. ') + act;
   const w = $('film').clientWidth, top = $('ruler').offsetTop, x = Math.max(0, Math.min(w - 186, q.x - 93)); p.style.setProperty('--s', `${Math.max(8, Math.min(172, q.x - x - 3))}px`); p.style.transform = `translate(${x}px,${top + q.y - p.offsetHeight - 18}px)`;
 }
 { const c = $('ruler'), near = e => { let b = e.pointerType === 'mouse' ? 34 : 70, h = null; for (const d of R.dots) { const u = Math.hypot(d.x - e.offsetX, (d.y - e.offsetY) * 0.8); if (u < b) { b = u; h = d.i; } } return h; }; let down = false;
@@ -171,16 +178,38 @@ $('xp').onclick = async () => S && save('cms-event.png', await S.capture(), $('x
 $('getpy').onclick = async () => save('export_events.py', await get('tools/export_events.txt', 'text'), $('pymsg')); $('copypy').onclick = async () => { try { await navigator.clipboard.writeText(await get('tools/export_events.txt', 'text')); $('pymsg').textContent = 'Copied. Paste it into export_events.py'; } catch { $('pymsg').textContent = 'Copy was blocked. Use Save instead.'; } };
 
 /* ---------- the real events ---------- */
+const GROUP = ['2+ muons', '1 muon', 'Electrons', 'Photons', 'Jets', 'Nothing big'], group = e => e.mu.length > 1 ? 0 : e.mu.length ? 1 : e.el.length ? 2 : e.neutrals.length ? 3 : e.cones.some(j => j[0] > 30) ? 4 : 5;
 function setNano(j) {
   if (!Array.isArray(j.events) || !j.events.length) throw Error('it has no events');
   const all = j.events.map(fromNano).map(e => ({ e, r: P.evaluate(e) })), rank = x => x.r.pass ? -1 : x.r.failAt; all.sort((a, b) => rank(a) - rank(b)); nano = all.map((x, i) => Object.assign(x.e, { n: i })); runs = all.map(x => x.r);
   B.items = runs.map((r, i) => ({ i, failAt: r.failAt, d: ((i * 0.618) % 1) * 1.6 })); B.evs = runs.map((r, i) => ({ i, m: r.m, e: nano[i] })).filter((q, i) => runs[i].pass).map((q, i) => ({ ...q, d: ((i * 0.618) % 1) * 4.6 })); B.lay = B.play = null; B.ft = B.pt = -1;
   const n = B.evs.length, near = B.evs.filter(q => Math.abs(q.m - P.MZ) < 5).length; $('fh').textContent = `${nano.length} collisions, seven cuts`; $('ph').textContent = n ? `${n} survivors make a Z` : 'No survivors this time'; $('plead').textContent = n ? `Every ball is a real collision that passed all the cuts, dropped at the mass of its two muons. ${near} of the ${n} land within 5 GeV of the Z. That is enough to see the peak, but far too few to measure it.` : 'None of these events pass every cut.';
-  B.order = [...B.evs].sort((a, b) => a.m - b.m).map(q => q.i).concat(B.items.filter(q => q.failAt >= 0).map(q => q.i)); $('ruler').setAttribute('aria-valuemax', nano.length); $('rv').children[0].textContent = `${n} kept`; $('rv').children[1].textContent = `${nano.length - n} removed`; $('rsay').textContent = slim.matches ? 'Slide along the dots, let go to open one' : `${n} kept, each at its mass. ${nano.length - n} removed, by cut. Point at a dot to preview it, click to open it.`; R.hot = null; drawRuler(); paintBg();
+  B.plain = !n; B.items.forEach(q => { q.group = group(nano[q.i]); });
+  B.order = B.plain ? nano.map((e, i) => i).sort((a, b) => (nano[a].idx ?? a) - (nano[b].idx ?? b)) : [...B.evs].sort((a, b) => a.m - b.m).map(q => q.i).concat(B.items.filter(q => q.failAt >= 0).map(q => q.i)); $('ruler').setAttribute('aria-valuemax', nano.length); $('rv').children[0].textContent = `${n} kept`; $('rv').children[1].textContent = `${nano.length - n} removed`; $('rv').hidden = B.plain; $('rsay').textContent = slim.matches ? 'Slide along the dots, let go to open one' : B.plain ? 'No Z → μμ here, so they are grouped by what they hold.' : `${n} kept, each at its mass. ${nano.length - n} removed, by cut. Click a dot to open it.`; R.hot = null; drawRuler(); paintBg();
 }
 const paintBg = () => backdrop($('bg'), B.evs.slice(0, 60).map(q => q.e), cham);
 async function loadNano(f) { try { setNano(JSON.parse(await f.text())); $('pymsg').textContent = `Opened. ${B.evs.length} of ${nano.length} pass every cut.`; visit(0); } catch (e) { $('pymsg').textContent = 'Could not read that file: ' + e.message; } }
-$('nanofile').onchange = e => e.target.files[0] && loadNano(e.target.files[0]); addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) loadNano(f); });
+/* ---------- your own .root file: opened from the disk, read here, never uploaded ---------- */
+const N = 200, say = (t, bad) => { $('note').hidden = !t; $('note').className = 'hud box' + (bad ? ' bad' : ''); $('notet').textContent = t || ''; }, nice = x => x.toLocaleString('en');
+const FITS = { all: () => true, mu2: e => e.mu.length > 1, z: e => P.evaluate(fromNano(e, 0)).pass };
+const best = () => { let b = 0, s = -1; nano.forEach((e, i) => { const r = runs[i], v = r.pass ? 1e6 - Math.abs(r.m - P.MZ) : (e.mu.length > 1 ? 1e4 : 0) + 100 * Math.min(9, e.mu.length + e.el.length + e.neutrals.length) + Math.min(99, e.jets[0]?.[0] || 0); if (v > s) { s = v; b = i; } }); return b; };
+async function busy(fn) { if (F.busy) return; F.busy = true; $('film').classList.add('busy'); setPlay(false); wake(); try { await fn(); } catch (e) { console.warn(e); say(e.message || 'Something went wrong while reading that file.', true); } F.busy = false; $('film').classList.remove('busy'); }
+async function batch(from, open) {
+  const r = F.root, k = $('rf').value, got = await r.next(from, N, FITS[k], (at, n) => say(`Reading ${r.name}. Looked at ${nice(at)} of ${nice(r.n)} collisions, found ${n}.`));
+  F.at = got.at; if (!got.events.length) { say(got.at >= r.n ? 'No more collisions like that in this file.' : `None in the ${nice(got.at - from)} collisions just checked. Press Next ${N} to keep looking.`, true); tools(); return false; }
+  setSrc('nano', false); setNano({ events: got.events }); tools(); const a = got.events[0].idx + 1, z = got.events[got.events.length - 1].idx + 1; $('fname').textContent = `${r.name}: ${k === 'all' ? `collisions ${nice(a)} to ${nice(z)} of ${nice(r.n)}` : `${got.events.length} that fit, from ${nice(a)} to ${nice(z)} of ${nice(r.n)}`}`;
+  const i = open === undefined ? best() : nano.findIndex(e => e.idx === open); say(r.missing.length ? `This file has no ${r.missing.join(' or ')}, so that cut lets everything through.` : ''); visit(Math.max(0, i)); return true;
+}
+function tools() { const on = !!F.root; $('rf').hidden = $('rmore').hidden = $('rhome').hidden = $('fname').hidden = !on; $('rmore').disabled = on && F.at >= F.root.n; }
+const loadRoot = f => busy(async () => { say(`Opening ${f.name}`); const { openRoot } = await import('./rootfile.js'), was = F.root; try { F.root = await openRoot(f); $('rf').value = 'all'; if (!await batch(0)) F.root = was; } catch (e) { F.root = was; throw e; } });
+const load = f => { if (!f) return; if (/\.json$/i.test(f.name)) { F.root = null; tools(); loadNano(f); } else loadRoot(f); };
+$('rootfile').onchange = e => { load(e.target.files[0]); e.target.value = ''; }; $('nanofile').onchange = e => { load(e.target.files[0]); e.target.value = ''; }; $('notex').onclick = () => say('');
+$('rf').onchange = () => busy(() => batch(0)); $('rmore').onclick = () => busy(() => batch(F.at)); $('rhome').onclick = () => { F.root = null; tools(); say(''); setNano(F.home); visit(best()); };
+/* find one event by its number. It looks at what is on the page first, then through the whole file */
+$('find').onsubmit = e => { e.preventDefault(); const q = ($('fq').value.match(/\d+/g) || []).map(x => x.replace(/^0+(?=\d)/, '')); if (!q.length) return say('Type an event number, or run:lumi:event.', true); const event = q[q.length - 1], run = q.length > 1 ? +q[0] : 0, ls = q.length > 2 ? +q[1] : 0, i = nano.findIndex(x => x.event === event && (!run || x.run === run)); $('fq').blur();
+  if (i >= 0) { say(''); return visit(i); } if (!F.root) return say(`Event ${event} is not in this set. Open the .root file it belongs to and search again.`, true);
+  busy(async () => { const r = F.root, k = await r.find({ event, run, ls }, at => say(`Searching ${r.name}: ${nice(at)} of ${nice(r.n)}`)); if (k < 0) return say(`Event ${event} is not in ${r.name}.`, true); $('rf').value = 'all'; await batch(k, k); }); };
+let drag = 0; const files = e => e.dataTransfer?.types?.includes('Files'); addEventListener('dragenter', e => { if (files(e)) { drag++; $('drop').hidden = false; } }); addEventListener('dragleave', () => { if (drag && !--drag) $('drop').hidden = true; }); addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); drag = 0; $('drop').hidden = true; load(e.dataTransfer?.files[0]); });
 addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox' || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === ' ') { if (/BUTTON|SUMMARY/.test(e.target.tagName) || e.target.type === 'checkbox' || !stageSeen) return; e.preventDefault(); $('play').click(); } else if (k === 'escape') { inspect(null); opts(false); } else if (k === 'n') next(); else if (k === 'p') next(-1); else if (k >= '1' && k <= '5') { leave(); S?.view(+k); } else if (k === 'z') enter(); else if (k === 'l') $('d-labels').click(); });
 
 /* ---------- begin ---------- */
@@ -190,9 +219,10 @@ const saved = window.claude?.hot?.data || {}; window.claude?.hot?.snapshot?.(() 
   const [ch, mo, ev] = await Promise.allSettled([get('data/chambers.json'), get('data/modules.json'), get('data/nano2016G.json')]);
   if (ch.value) { S?.setChambers(ch.value); cham = ch.value.filter(a => { let z = 0; for (let i = 0; i < 8; i++) z += a[3 + i * 3] / 800; return a[0] === 0 && Math.abs(z) < 1; }).map(a => { const p = Array.from({ length: 8 }, (_, i) => [a[1 + i * 3] / 100, a[2 + i * 3] / 100]), mx = p.reduce((t, q) => t + q[0], 0) / 8, my = p.reduce((t, q) => t + q[1], 0) / 8, u = []; for (const q of p) if (!u.some(v => Math.hypot(v[0] - q[0], v[1] - q[1]) < 0.02)) u.push(q); return u.sort((m, n) => Math.atan2(m[1] - my, m[0] - mx) - Math.atan2(n[1] - my, n[0] - mx)); }); }
   if (mo.value) S?.setModules(mo.value); ready = true; last = performance.now();
-  try { setNano(ev.value); } catch (e) { $('sub').textContent = 'The real events could not be loaded.'; }
+  try { F.home = ev.value; setNano(ev.value); } catch (e) { $('sub').textContent = 'The real events could not be loaded.'; }
   if (saved.src === 'sim' || !nano.length) setSrc('sim'); else { let i = saved.ev; if (!(i < nano.length)) { i = B.evs.length ? B.evs.reduce((a, q) => Math.abs(q.m - P.MZ) + (Math.max(...q.e.mu.slice(0, 2).map(m => Math.abs(m.eta))) > 1 ? 9 : 0) < Math.abs(a.m - P.MZ) + (Math.max(...a.e.mu.slice(0, 2).map(m => Math.abs(m.eta))) > 1 ? 9 : 0) ? q : a).i : 0; } openNano(i); }
 })();
 requestAnimationFrame(frame);
+const foot = document.querySelector('.foot'), fo = new ResizeObserver(() => $('stage').style.setProperty('--fh', `${foot.offsetHeight - 38}px`)); fo.observe(foot);
 const ro = new ResizeObserver(() => { S?.resize(); B.lay = B.play = null; drawFun(); drawPk(); drawHist(); drawRuler(); below.dirty = true; if (nano.length) paintBg(); }); for (const i of ['stage', 'fun', 'pk', 'hist', 'peel', 'ruler']) ro.observe($(i)); document.fonts?.ready.then(() => { drawRuler(); drawFun(); drawPk(); below.dirty = true; });
 window.__t = { setT: t => { leave(); setPlay(false); setT(t); }, zoom: u => { enter(); setPlay(false); Z.phase = 'in'; S.dive(1); $('fade').style.opacity = 0; $('zoomn').textContent = ''; zoomTo(u); }, cur: () => cur, res: () => res, B, dived: () => dived, z: () => Z.on };

@@ -12,7 +12,7 @@ export function trail(g, e, w, h, z = 1.25, ok = true) {
   g.fillStyle = '#07060a'; g.fillRect(0, 0, w, h); g.fillStyle = blob(w * 0.62, ok ? [[0, '#5a2415'], [0.35, '#2a0f14'], [1, '#07060a00']] : [[0, '#33191f'], [0.35, '#1b0f15'], [1, '#07060a00']]); g.fillRect(0, 0, w, h);
   g.strokeStyle = '#ffffff14'; g.lineWidth = 1; for (const r of [1.3, 3.4, 7]) { g.beginPath(); g.arc(cx, cy, r * k, 0, 7); g.stroke(); }
   g.lineCap = g.lineJoin = 'round'; g.globalCompositeOperation = 'lighter';
-  for (const j of e.jets) if (j[0] > 30 && Math.abs(j[1]) < 2.4) { g.fillStyle = blob(4.5 * k, [[0, '#ff9a5088'], [1, '#ff9a5000']]); g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 4.5 * k, -j[2] - 0.25, -j[2] + 0.25); g.fill(); }
+  for (const j of e.cones || e.jets) if (j[0] > 30 && Math.abs(j[1]) < 2.4) { g.fillStyle = blob(4.5 * k, [[0, '#ff9a5088'], [1, '#ff9a5000']]); g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 4.5 * k, -j[2] - 0.25, -j[2] + 0.25); g.fill(); }
   const glow = (l, stop, cs) => { const p = pathOf(l, e.vtx[0], stop); cs.forEach((c, i) => { g.strokeStyle = c; g.lineWidth = [13, 7, 3, 1.4][i] * h / 90; curve(g, p, 1, X, Y); }); };
   for (const l of e.el) if (l.pt > 5) glow(l, 'em', ['#30c8ff0d', '#40d0ff26', '#70dcff90', '#e6fbff']);
   for (const m of e.mu) if (m.pt > 3) glow(m, 'mu', ['#ffb0300d', '#ffc23c26', '#ffdf6a90', '#fffbe0']);
@@ -43,7 +43,7 @@ export function drawPlay(c, { t, t0, t1, u, state, now, hot }) {
 
 /* the mass ruler: one dot per event. The survivors sit at their mass, the rest are grouped by the cut that removed them.
    one = '' shows both groups side by side, 'kept' or 'gone' shows one of them (small screens) */
-export function ruler(c, evs, items, names, lo, hi, one, hot, cur) {
+export function ruler(c, evs, items, names, lo, hi, one, hot, cur, tone = '#e0515a') {
   const [g, w, h] = fit(c), dots = [], X1 = one ? w - 6 : w * 0.72, x0 = 6, y0 = h - 23, dot = (x, y, r, i, col) => { const on = i === cur, h2 = i === hot; dots.push({ x, y, i }); g.fillStyle = on ? '#fff' : h2 ? '#fff6c4' : col; if (on || h2) { g.shadowColor = on ? '#fff' : col; g.shadowBlur = 16; } g.beginPath(); g.arc(x, y, on || h2 ? Math.max(r + 1.6, 6) : r, 0, 7); g.fill(); g.shadowBlur = 0; };
   g.textBaseline = 'alphabetic'; const late = [];
   if (one !== 'gone') {
@@ -53,7 +53,7 @@ export function ruler(c, evs, items, names, lo, hi, one, hot, cur) {
   }
   if (one !== 'kept') {
     const out = names.map((_, k) => items.filter(q => q.failAt === k)), rows = out.map((l, k) => [names[k], l]).filter(r => r[1].length), L = one ? 6 : w * 0.76, xl = L + 104, span = w - 6 - xl; let p = 11, per, tall; do { p -= 0.25; per = Math.max(1, Math.floor(span / p)); tall = rows.reduce((t, r) => t + Math.max(15, Math.ceil(r[1].length / per) * p) + 4, 0); } while (tall > h - 4 && p > 2);
-    let y = 2; g.textAlign = 'left'; g.font = '14px Barlow, sans-serif'; for (const [n, l] of rows) { g.fillStyle = '#c9bfb6'; g.fillText(n, L, y + 12); l.forEach((q, j) => { const a = [xl + (j % per) * p + p / 2, y + 7.5 + Math.floor(j / per) * p, p * 0.4, q.i, '#e0515a']; q.i === hot || q.i === cur ? late.push(a) : dot(...a); }); y += Math.max(15, Math.ceil(l.length / per) * p) + 4; }
+    let y = 2; g.textAlign = 'left'; g.font = '14px Barlow, sans-serif'; for (const [n, l] of rows) { g.fillStyle = '#c9bfb6'; g.fillText(n, L, y + 12); l.forEach((q, j) => { const a = [xl + (j % per) * p + p / 2, y + 7.5 + Math.floor(j / per) * p, p * 0.4, q.i, tone]; q.i === hot || q.i === cur ? late.push(a) : dot(...a); }); y += Math.max(15, Math.ceil(l.length / per) * p) + 4; }
   }
   late.sort((a, z) => (a[3] === hot) - (z[3] === hot)).forEach(a => dot(...a)); return dots;
 }
@@ -89,7 +89,7 @@ export function peel(c, s, now, e, info, cham) {
   const tips = all.map(([l, stop]) => { const p = pathOf(l, v0, stop), n = Math.ceil(p.pts.length * a); return p.pts.slice(0, n); });
   for (const q of cham) { const mx = q.reduce((t, p) => t + p[0], 0) / q.length, my = q.reduce((t, p) => t + p[1], 0) / q.length, on = tips.some(p => p.some(u => Math.hypot(u[0] - mx, u[1] - my) < 0.75 && Math.hypot(u[0], u[1]) > 3.9)); g.beginPath(); q.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](X(p[0]), Y(p[1]))); g.closePath(); g.fillStyle = on ? '#ffe45ccc' : `rgba(251,244,234,${0.07 + 0.12 * a})`; g.fill(); }
   /* recorded: only a direction and a few numbers */
-  for (const j of e.jets) if (j[0] > 30) { g.fillStyle = `rgba(255,176,114,${0.3 - 0.12 * b})`; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 2.7 * k, -j[2] - 0.22, -j[2] + 0.22); g.fill(); }
+  for (const j of e.cones || e.jets) if (j[0] > 30) { g.fillStyle = `rgba(255,176,114,${0.3 - 0.12 * b})`; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 2.7 * k, -j[2] - 0.22, -j[2] + 0.22); g.fill(); }
   g.lineCap = 'round'; for (const [l, stop, col] of all) { const f = l.phi; g.globalAlpha = 1 - a * 0.85; g.strokeStyle = col; g.lineWidth = 3; g.setLineDash([2, 9]); g.beginPath(); g.moveTo(X(v0[0]), Y(v0[1])); g.lineTo(cx + Math.cos(f) * 1.25 * k * 1.6, cy - Math.sin(f) * 1.25 * k * 1.6); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
   if (a > 0.01) for (const [l, stop, col] of all) { const p = pathOf(l, v0, stop); g.strokeStyle = col; g.globalAlpha = 0.25; g.lineWidth = 11; curve(g, p, a, X, Y); g.globalAlpha = 1; g.lineWidth = 3.4; const t = curve(g, p, a, X, Y); if (a < 1) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X(t[0]), Y(t[1]), 6, 0, 7); g.fill(); } }
   /* the number plates */
