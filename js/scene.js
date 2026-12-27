@@ -134,7 +134,7 @@ export function createScene(host) {
 
   let strayed = false;                                                   // after a close-up, the next event starts from the overview again
   function setEvent(e) {
-    wipe(); if (strayed) { strayed = false; view(1); } const v0 = e.vtx[e.pv] || [0, 0, 0], had = [], pu = [], em = [], hd = [], ph = [];
+    wipe(); if (strayed) { strayed = false; view(e.demo ? 6 : 1); } const v0 = e.vtx[e.pv] || [0, 0, 0], had = [], pu = [], em = [], hd = [], ph = [];
     const deposit = (p, en) => { const a = p.pts[p.pts.length - 1]; return [en, ...a]; };
     {
       for (const k of e.tracks) { const p = propagate(k.pos, k.pt, k.eta, k.phi, k.q, 'had', 0.09), mine = k.v === 0; p.color = mine ? COL.had : COL.pu; if (k.pt * Math.cosh(k.eta) > 1.5 && k.pt > 0.9) hd.push(deposit(p, k.pt * Math.cosh(k.eta))); (mine ? had : pu).push(p); }
@@ -184,8 +184,8 @@ export function createScene(host) {
   const look = { mode: 'cut', op: 1 };
   /* ---- camera ---- */
   const VIEW = { 1: [[21, 11, 23], [0, -2.4, 0]], 2: [[0.01, 0, 31], [0, -2.4, 0]], 3: [[36, 2.7, 0.01], [0, -2.6, 0]], 4: [[1.5, 0.8, 1.7], [0, -0.1, 0]], 6: [[0.01, 0, 27], [0, -1.1, 0]] };
-  let fly = null, ride = false;
-  function view(n, now) { ride = n === 5; if (ride) return; const [p, a] = VIEW[n], k = n === 4 ? 1 : Math.max(1, 1.42 / camera.aspect) , to = new THREE.Vector3(...p).multiplyScalar(k), at = new THREE.Vector3(...a); if (n === 6) { if (camera.aspect > 1.2) { to.x += 3.1; at.x += 3.1; } else at.y = to.y = -4.2; } if (now) { camera.position.copy(to); ctl.target.copy(at); fly = null; } else fly = { p0: camera.position.clone(), a0: ctl.target.clone(), to, at, u: 0 }; }
+  let fly = null, ride = false, near = null;                             // near: set while looking closely at one part
+  function view(n, now) { near = null; ride = n === 5; if (ride) return; const [p, a] = VIEW[n], k = n === 4 ? 1 : Math.max(1, 1.42 / camera.aspect) , to = new THREE.Vector3(...p).multiplyScalar(k), at = new THREE.Vector3(...a); if (n === 6) { if (camera.aspect > 1.2) { to.x += 3.1; at.x += 3.1; } else at.y = to.y = -4.2; } if (now) { camera.position.copy(to); ctl.target.copy(at); fly = null; } else fly = { p0: camera.position.clone(), a0: ctl.target.clone(), to, at, u: 0 }; }
   renderer.domElement.addEventListener('pointerdown', () => { fly = null; ride = false; });
   const labels = [['Tracker', 'tracker', 0.8, 0.9], ['ECAL', 'ecal', 1.42, -1.6], ['HCAL', 'hcal', 2.3, 2.4], ['Solenoid', 'solenoid', 3.35, -3.6], ['Iron yoke', 'yoke', 5.6, 4.0], ['Muon chambers', 'chambers', 7.2, -1.2]].map(([t, k, r, z]) => { const el = document.createElement('span'); el.className = 'lab'; el.textContent = t; host.append(el); return { el, k, r, z, p: new THREE.Vector3() }; });
   let showLab = true; const pv = new THREE.Vector3();
@@ -193,7 +193,7 @@ export function createScene(host) {
   function render(dt, raw) {
     if (rich && onSlow && raw) { seen++; if (raw > 0.055) slow++; if (seen >= 90) { if (slow > 60) { rich = false; onSlow(); } seen = slow = 0; } }
     if (inside) { Q.ctl.update(); return draw(); }
-    if (fly) { fly.u = Math.min(1, fly.u + dt / 0.9); const e = fly.u * fly.u * (3 - 2 * fly.u); camera.position.lerpVectors(fly.p0, fly.to, e); ctl.target.lerpVectors(fly.a0, fly.at, e); if (fly.u >= 1) fly = null; }
+    if (fly) { fly.u = Math.min(1, fly.u + dt / 0.9); const e = fly.u * fly.u * (3 - 2 * fly.u); camera.position.lerpVectors(fly.p0, fly.to, e); ctl.target.lerpVectors(fly.a0, fly.at, e); if (fly.u >= 1) { const f = fly.end; fly = null; f?.(); } }
     if (ride && lead) { const t = Math.max(0.2, uT.value); let i = lead.t.findIndex(x => x > t); if (i < 1) i = lead.t.length - 1; const k = Math.min(1, (t - lead.t[i - 1]) / Math.max(1e-6, lead.t[i] - lead.t[i - 1])), a = new THREE.Vector3(...lead.pts[i - 1]), b = new THREE.Vector3(...lead.pts[i]), h = a.clone().lerp(b, k), d = b.sub(a).normalize(), back = 0.8 + h.length() * 0.5, up = new THREE.Vector3(0, 1, 0).addScaledVector(d, -d.y).normalize(); camera.position.lerp(h.clone().addScaledVector(d, -back).addScaledVector(up, back * 0.35), 1 - Math.exp(-dt * 5)); ctl.target.lerp(h, 1 - Math.exp(-dt * 8)); }
     if (G.hits.children[0]) G.hits.children[0].visible = !ride;          // no filled chambers in the way while riding
     if (!saved) ctl.update(); aim(); draw();
@@ -232,11 +232,17 @@ export function createScene(host) {
     else if (o.type === 'chamber') outline(chambers[o.i].c, EDGE); else if (o.type === 'module') outline(Array.from(setModules.P.slice(o.i * 12, o.i * 12 + 12)), [0, 1, 1, 2, 2, 3, 3, 0]);
     else if (o.type === 'part') for (const m of mats) if (m.userData.key === o.k && m.emissive) { m.emissive.copy(m.color); m.emissiveIntensity = 0.45; }
   }
-  function closer() {
-    if (!sel) return; ride = false; strayed = true; if (sel.type === 'particle') return closeParticle(sel.p);
-    const p = sel.at ? sel.at.clone() : new THREE.Vector3(0, 0, sel.z || 0), d = camera.position.clone().sub(p), L = Math.max(sel.type === 'vertex' || sel.type === 'module' ? 0.5 : 2.2, d.length() * 0.35); fly = { p0: camera.position.clone(), a0: ctl.target.clone(), to: p.clone().add(d.normalize().multiplyScalar(L)), at: p, u: 0 };
+  /* Look closer: move in along the line you are already looking along, so what you clicked stays in sight.
+     off = where the free space between the panels is, in pixels from the middle of the view */
+  function closer(off = [0, 0]) {
+    if (!sel) return; ride = false; strayed = true; let p, R;
+    if (sel.type === 'particle') { const P = sel.p, q = P.path.pts, end = P.shower, i = end ? q.length - 1 : Math.max(1, q.findIndex(v => Math.hypot(v[0], v[1]) > 0.55 || Math.abs(v[2]) > 1.6)), had = P.sp !== 'e' && P.sp !== 'ph'; p = new THREE.Vector3(...(end || q[i])); if (end) p.addScaledVector(new THREE.Vector3(...q[i]).sub(new THREE.Vector3(...q[i - 1])).normalize(), had ? 0.4 : 0.1); R = !end ? 4.2 : had ? 5.2 : 2.9; }
+    else { p = sel.type === 'chamber' ? chambers[sel.i].m.clone() : sel.at ? sel.at.clone() : new THREE.Vector3(0, 0, sel.z || 0); R = { module: 2.4, vertex: 1.1, chamber: 9, tower: 3.6, bunch: 3 }[sel.type] || 7; }
+    const d = camera.position.clone().sub(ctl.target).normalize(), L = Math.min(R, camera.position.distanceTo(p) * 0.7), to = p.clone().addScaledVector(d, L), px = 2 * L * Math.tan(camera.fov * Math.PI / 360) / host.clientHeight, x = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), y = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    for (const v of [p, to]) v.addScaledVector(x, -off[0] * px).addScaledVector(y, off[1] * px);
+    if (!near) { const dir = camera.position.clone().sub(ctl.target); near = { home: [camera.position.clone(), ctl.target.clone()], turn: cut.uMid.value - Math.atan2(dir.y, dir.x) }; } near.R = L; fly = { p0: camera.position.clone(), a0: ctl.target.clone(), to, at: p, u: 0 };
   }
-  function closeParticle(sel) { const end = sel.shower, n = sel.path.pts.length, i = end ? n - 1 : Math.max(1, sel.path.pts.findIndex(q => Math.hypot(q[0], q[1]) > 0.55 || Math.abs(q[2]) > 1.6)), at0 = new THREE.Vector3(...(end || sel.path.pts[i])), d = new THREE.Vector3(...sel.path.pts[i]).sub(new THREE.Vector3(...sel.path.pts[Math.max(0, i - 1)])).normalize(), side = new THREE.Vector3(0, 0, 1).cross(d); if (side.length() < 0.2) side.set(1, 0, 0); side.normalize(); const had = sel.sp !== 'e' && sel.sp !== 'ph', R = !end ? 1.5 : had ? 1.7 : 0.55; if (end) at0.addScaledVector(d, had ? 0.35 : 0.1); ride = false; const to = at0.clone().addScaledVector(side, R).addScaledVector(d, -R * 0.35); if (host.clientWidth > 700) { const right = at0.clone().sub(to).cross(camera.up).normalize().multiplyScalar(-R * 0.2); to.add(right); at0.add(right); } fly = { p0: camera.position.clone(), a0: ctl.target.clone(), to, at: at0, u: 0 }; }
+  function back() { if (!near) return; fly = { p0: camera.position.clone(), a0: ctl.target.clone(), to: near.home[0], at: near.home[1], u: 0, end: () => { near = null; } }; }
   function resize() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); comp.setPixelRatio(renderer.getPixelRatio()); comp.setSize(w, h); Q.resize(); camera.aspect = w / h; camera.updateProjectionMatrix(); }
   function style() {
     const glass = look.mode === 'glass', none = look.mode === 'none'; cut.uCap.value = glass ? 0 : 1; sun.intensity = 1.8 * look.op; hemi.intensity = 0.7 * look.op;
@@ -245,18 +251,20 @@ export function createScene(host) {
   }
   /* turn the opening towards the camera; close it and slice the middle when looking down the beam */
   function aim() {
-    const p = camera.position, q = Math.min(1, Math.max(0, (Math.abs(p.z) / Math.max(0.01, p.length()) - 0.9) / 0.07)), e = q * q * (3 - 2 * q);
-    if (e < 0.98) { const d = Math.atan2(p.y, p.x) - cut.uMid.value; cut.uMid.value += Math.atan2(Math.sin(d), Math.cos(d)) * 0.25; }
+    /* close up, the opening follows the direction you look in. Following the camera itself would cut away the part you came to see */
+    if (near && !fly && camera.position.distanceTo(ctl.target) > near.R * 2.6 + 1) near = null;
+    const p = near ? camera.position.clone().sub(ctl.target) : camera.position, q = Math.min(1, Math.max(0, (Math.abs(p.z) / Math.max(0.01, p.length()) - 0.9) / 0.07)), e = q * q * (3 - 2 * q);
+    if (e < 0.98) { const d = Math.atan2(p.y, p.x) + (near ? near.turn : 0) - cut.uMid.value; cut.uMid.value += Math.atan2(Math.sin(d), Math.cos(d)) * 0.25; }
     cut.uHalf.value = (1 - e) * 1.54; cut.uZ.value.set(Math.sign(p.z) || 1, 1.1 + (1 - e) * 24);
   }
   resize(); view(1, true); style();
   /* ---- the dive: k from 0 (detector) to 1 (proton size) ---- */
   function dive(k) {
-    if (!saved) { saved = [camera.position.clone(), ctl.target.clone()]; fly = null; ride = false; ctl.enabled = false; for (const l of [...labels, ...tags]) l.el.style.display = 'none'; select(null); }
+    if (!saved) { saved = [camera.position.clone(), ctl.target.clone()]; fly = null; near = null; ride = false; ctl.enabled = false; for (const l of [...labels, ...tags]) l.el.style.display = 'none'; select(null); }
     inside = k >= 0.5; if (inside) { Q.approach((k - 0.5) * 2); Q.active(k >= 1); } else { Q.active(false); const v = new THREE.Vector3(...(dive.at || [0, 0, 0])), e = k * 2, d = saved[0].clone().sub(saved[1]).normalize(), r = saved[0].distanceTo(v), R = r * Math.pow(0.03 / r, e); camera.position.copy(saved[0].clone().sub(v).normalize().lerp(d, e).normalize().multiplyScalar(R).add(v)); ctl.target.copy(saved[1].clone().lerp(v, Math.min(1, e * 2.2))); camera.lookAt(ctl.target); aim(); }
     if (k <= 0) { camera.position.copy(saved[0]); ctl.target.copy(saved[1]); saved = null; ctl.enabled = true; inside = false; }
   }
-  return { Q, dive, diving: () => !!saved, setModules, rich: v => { if (v !== undefined) { rich = v; seen = slow = 0; } return rich; }, whenSlow: f => { onSlow = f; }, diveAt: v => { dive.at = v; }, pickAny, select, closer, parts: () => parts, setEvent, setTime, setChambers, view, render, resize, isRiding: () => ride, chamberCount: () => chambers.length,
+  return { Q, dive, diving: () => !!saved, setModules, rich: v => { if (v !== undefined) { rich = v; seen = slow = 0; } return rich; }, whenSlow: f => { onSlow = f; }, diveAt: v => { dive.at = v; }, pickAny, select, closer, back, close: () => !!near && !fly?.end, settle: () => { if (fly) fly.u = 0.9999; }, parts: () => parts, setEvent, setTime, setChambers, view, render, resize, isRiding: () => ride, chamberCount: () => chambers.length,
     layer: (k, v) => { layers[k].visible = v; }, show: (k, v) => { on[k] = v; G[k].visible = v; moveHeads(uT.value); }, labels: v => { showLab = v; }, mode: m => { look.mode = m; style(); }, opacity: v => { look.op = v; style(); },
-    capture: () => { draw(); return new Promise(r => renderer.domElement.toBlob(r, 'image/png')); } };
+    canvas: () => { draw(); return renderer.domElement; } };
 }
