@@ -71,7 +71,7 @@ $('stage').addEventListener('focusin', wake); $('stage').addEventListener('point
 const Gd = { only: null, now: -1 };
 function showGuide(only) {
   Gd.only = only; cur = guideEvent(only); S?.setEvent(cur); inspect(null); $('mval').textContent = 'Demo'; $('mlabel').textContent = 'Not a real collision'; $('sub').textContent = only === null ? 'Eight particles sent out together, each with the same sideways momentum of 8 GeV.' : `One ${GUIDE[only].name.toLowerCase()} on its own, with 8 GeV of sideways momentum.`;
-  [...$('grows').children].forEach((b, i) => b.setAttribute('aria-pressed', i === only)); const p = GUIDE[only]; $('gsay').replaceChildren(...(p ? [el('b', '', p.how), ' ', REAL[p.real][1]] : ['Choose one to see it alone. Hadrons (pion, kaon, proton, neutron) are in every real collision, but NanoAOD stores them only as jets, so the real events here can’t draw them one by one.'])); $('gall').hidden = !p;
+  [...$('grows').children].forEach((b, i) => b.setAttribute('aria-pressed', i === only)); const p = GUIDE[only]; $('gsay').replaceChildren(...(p ? [el('b', '', p.how), ' ', REAL[p.real][1]] : ['Choose one to see it alone. They stay level because 8 GeV already means more than 99% of light speed for all of them. More GeV shows up as a straighter path. Hadrons are in every real collision too, but NanoAOD keeps them only as jets, so the real events can’t draw them one by one.'])); $('gall').hidden = !p;
   Gd.now = -1; if (calm) { setT(T1); setPlay(false); } else { setT(0.01); setPlay(true); }
 }
 function guideTicks(t) { const n = LAYERS.filter(l => t >= l[1]).length; if (n === Gd.now) return; Gd.now = n; document.querySelectorAll('#grows i[data-l]').forEach(i => i.classList.toggle('on', +i.dataset.l < n)); }

@@ -14,6 +14,10 @@ export const KIND = {
   nu: { name: 'Neutrino', m: 0, does: 'It has no charge and almost never hits anything, so it leaves CMS without a trace. The missing sideways momentum is the only hint.' },
   neu: { name: 'Neutral hadron', m: 0.93957, does: 'A neutron or a neutral kaon. It leaves no track and shows up only in the HCAL. The neutron mass is used here.' }
 };
+/* propagate() times a path at the speed of light. A particle with mass is slower: v/c = p/E, so every time is stretched by E/p */
+export const paced = (path, sp, l) => { const s = Math.hypot(1, KIND[sp].m / (l.pt * Math.cosh(l.eta))); if (s > 1) path.t = path.t.map(t => t * s); return path; };
+/* how far behind a flash of light it is after the light has gone 9 m, about the way out of CMS */
+export const behind = (sp, l) => 9 * (1 - 1 / Math.hypot(1, KIND[sp].m / (l.pt * Math.cosh(l.eta))));
 export const species = i => { const u = (i * 0.6180339887) % 1; return u < 0.8 ? 'pi' : u < 0.93 ? 'K' : 'p'; };   // roughly the mix in LHC collisions
 
 const RB = [[0.044, 0.27], [0.073, 0.27], [0.102, 0.27], [0.255, 0.7], [0.339, 0.7], [0.418, 0.7], [0.498, 0.7], [0.608, 1.09], [0.692, 1.09], [0.78, 1.09], [0.868, 1.09], [0.965, 1.09], [1.08, 1.09]];
@@ -55,6 +59,7 @@ export function describe(P) {
   const rows = [['Momentum', `${n(p, 1)} GeV, of which pT is ${n(P.pt, 1)}`, 'measured'], ['Direction', `η ${n(P.eta, 2)}, φ ${n(P.phi, 2)}`, 'measured']];
   if (P.q) { const sag = 0.3 * 3.8 * 1.1 ** 2 / (8 * P.pt) * 1000; rows.push(['Bend', `circle of radius ${len(P.pt / (C * 3.8))}` + (P.pt > 0.8 ? `, ${sag < 10 ? n(sag, 1) : n(sag, 0)} mm off straight in the tracker` : ', so tight that it curls up'), 'calculated']); }
   if (k.m) { const d = 1 / (2 * g * g); rows.push(['Speed', g > 10 ? `${(100 * (1 - d)).toFixed(Math.min(10, Math.max(2, Math.ceil(-Math.log10(d)))))}% of light speed` : `${n(100 * p / E, 1)}% of light speed`, 'calculated']); } else rows.push(['Speed', 'light speed']);
+  if (k.m) { const b = behind(P.sp, P); rows.push(['Behind light', `${b < 1e-6 ? 'less than 0.001 mm' : b < 0.01 ? n(b * 1000, b < 1e-3 ? 3 : 1) + ' mm' : len(b)} after 9 m`, 'calculated']); }
   if (k.ctau) rows.push(['Average decay', `after ${len(p / k.m * k.ctau)} of flight`]);
   if (P.demo) rows.push(['In real data', REAL[P.demo.real][0] + '. ' + REAL[P.demo.real][1]], ['CMS sees', P.demo.how]); else rows.push(['Came from', P.from, 'assumed']); if (P.hits) rows.push(['Silicon layers', `${P.hits} crossed`, 'calculated']); if (P.rec) rows.push(['Muon chamber points', `${P.rec} recorded by CMS`]);
   return { title: (P.demo ? P.demo.name : k.name) + (P.q ? (P.q > 0 ? ' +' : ' −') : ''), does: k.does, rows };

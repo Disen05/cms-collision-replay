@@ -8,7 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createQuantum } from './quantum.js';
 import { C, propagate, muonPath } from './physics.js';
-import { species, siliconHits, at, shower } from './particles.js';
+import { species, paced, siliconHits, at, shower } from './particles.js';
 
 import { COL } from './colors.js';
 const D2 = Math.PI / 180;
@@ -114,7 +114,7 @@ export function createScene(host) {
   }
   function towers(group, hits, color, size, long = 1) {                               // one box per deposit, pointing away from the collision, length grows with energy
     if (!hits.length) return; const g = new THREE.BoxGeometry(1, 1, 1); g.translate(0, 0, 0.5); const n = hits.length, T = new Float32Array(n), K = new Float32Array(n * 3), M = new THREE.InstancedMesh(g, timed({ alpha: 0.85 }), n), o = new THREE.Object3D(), c = new THREE.Color(color);
-    hits.forEach(([e, x, y, z], i) => { const d = Math.hypot(x, y, z), L = long * Math.min(1.5, 0.07 * Math.sqrt(e) + 0.02); o.position.set(x, y, z); o.lookAt(x * 2, y * 2, z * 2); o.scale.set(size, size, L); o.updateMatrix(); M.setMatrixAt(i, o.matrix); T[i] = d / C; K.set([c.r, c.g, c.b], i * 3); });
+    hits.forEach(([e, x, y, z, when], i) => { const d = Math.hypot(x, y, z), L = long * Math.min(1.5, 0.07 * Math.sqrt(e) + 0.02); o.position.set(x, y, z); o.lookAt(x * 2, y * 2, z * 2); o.scale.set(size, size, L); o.updateMatrix(); M.setMatrixAt(i, o.matrix); T[i] = when ?? d / C; K.set([c.r, c.g, c.b], i * 3); });
     g.setAttribute('aT', new THREE.InstancedBufferAttribute(T, 1)); g.setAttribute('aC', new THREE.InstancedBufferAttribute(K, 3)); M.frustumCulled = false; M.renderOrder = TOP + 1; group.add(M);
   }
   function litBoxes(group, list, color) {
@@ -135,10 +135,10 @@ export function createScene(host) {
   let strayed = false;                                                   // after a close-up, the next event starts from the overview again
   function setEvent(e) {
     wipe(); if (strayed) { strayed = false; view(e.demo ? 6 : 1); } const v0 = e.vtx[e.pv] || [0, 0, 0], had = [], pu = [], em = [], hd = [], ph = [];
-    const deposit = (p, en) => { const a = p.pts[p.pts.length - 1]; return [en, ...a]; };
+    const deposit = (p, en) => { const a = p.pts[p.pts.length - 1]; return [en, ...a, p.t[p.t.length - 1]]; };
     {
-      for (const k of e.tracks) { const p = propagate(k.pos, k.pt, k.eta, k.phi, k.q, 'had', 0.09), mine = k.v === 0; p.color = mine ? COL.had : COL.pu; if (k.pt * Math.cosh(k.eta) > 1.5 && k.pt > 0.9) hd.push(deposit(p, k.pt * Math.cosh(k.eta))); (mine ? had : pu).push(p); }
-      for (const k of e.neutrals) { const p = propagate(e.vtx[k.v], k.pt, k.eta, k.phi, 0, k.em ? 'em' : 'had', 0.3); (k.em ? em : hd).push(deposit(p, k.pt * Math.cosh(k.eta))); if (k.em && k.pt > 1) { p.color = COL.ph; ph.push(p); } }
+      let nth = 0; for (const k of e.tracks) { const p = paced(propagate(k.pos, k.pt, k.eta, k.phi, k.q, 'had', 0.09), species(++nth), k), mine = k.v === 0; p.color = mine ? COL.had : COL.pu; if (k.pt * Math.cosh(k.eta) > 1.5 && k.pt > 0.9) hd.push(deposit(p, k.pt * Math.cosh(k.eta))); (mine ? had : pu).push(p); }
+      for (const k of e.neutrals) { const p = paced(propagate(e.vtx[k.v], k.pt, k.eta, k.phi, 0, k.em ? 'em' : 'had', 0.3), k.em ? 'ph' : 'neu', k); (k.em ? em : hd).push(deposit(p, k.pt * Math.cosh(k.eta))); if (k.em && k.pt > 1) { p.color = COL.ph; ph.push(p); } }
     }
     lines(G.hadrons, had, 0.95); lines(G.pileup, pu, 0.38); lines(G.electrons, ph, 0.3);
     /* ---- one record per particle: used by the moving heads, the showers, the silicon hits and the inspector ---- */
@@ -147,15 +147,15 @@ export function createScene(host) {
     const sprout = (P, path, had) => { const n = path.pts.length, a = path.pts[n - 2], b = path.pts[n - 1], d = b.map((x, i) => x - a[i]), L = Math.hypot(...d) || 1; P.shower = b; for (const s of shower(b, d.map(x => x / L), P.pt * Math.cosh(P.eta), path.t[n - 1], had, parts.length)) { s.color = s.em ? (had ? '#8ff0c0' : '#baffd2') : '#9db8ff'; sh.push(s); } };
     {
       e.tracks.forEach((k, i) => { const mine = k.v === 0, path = mine ? had[nameless.m = (nameless.m ?? -1) + 1] : pu[nameless.p = (nameless.p ?? -1) + 1], P = note(mine ? 'hadrons' : 'pileup', species(i + 1), path, k, { v: k.v }); if (mine && k.pt > 1.5) sprout(P, path, true); });
-      e.neutrals.forEach(k => { if (k.pt < 1) return; const path = propagate(e.vtx[k.v], k.pt, k.eta, k.phi, 0, k.em ? 'em' : 'had', 0.3); path.color = k.em ? COL.ph : COL.hcal; const P = note(k.em ? 'electrons' : 'hadrons', k.em ? 'ph' : 'neu', path, { ...k, q: 0 }, { v: k.v }); sprout(P, path, !k.em); });
+      e.neutrals.forEach(k => { if (k.pt < 1) return; const path = paced(propagate(e.vtx[k.v], k.pt, k.eta, k.phi, 0, k.em ? 'em' : 'had', 0.3), k.em ? 'ph' : 'neu', k); path.color = k.em ? COL.ph : COL.hcal; const P = note(k.em ? 'electrons' : 'hadrons', k.em ? 'ph' : 'neu', path, { ...k, q: 0 }, { v: k.v }); sprout(P, path, !k.em); });
     }
     for (const p of had) if (p.pts.length > 2 && parts.some(q => q.path === p && q.pt > 1)) tube(G.hadrons, p, COL.had, 0.012);
     const lit = [];
-    e.mu.forEach((m, i) => { const p = muonPath(m, m.pos || v0); tube(G.muons, p, COL.mu, 0.045); { const P = note('muons', 'mu', p, m, { color: COL.mu, v: m.v, rec: m.pts?.length || 0, lep: true }); (m.pts || []).forEach(x => { let k = 0, best = 9; p.pts.forEach((y, j) => { const d = Math.hypot(y[0] - x[0], y[1] - x[1], y[2] - x[2]); if (d < best) { best = d; k = j; } }); si.push({ p: [...x, p.t[k]], c: '#ffffff', s: 0.05, w: 1 }); }); m.part = P; } lit.push(...crossed(p).map(x => ({ ...x, by: m }))); if (!lead && i === 0) lead = p; });
-    e.el.forEach(l => { if (l.pt < 5) return; const p = propagate(l.pos || v0, l.pt, l.eta, l.phi, l.q, 'em'); tube(G.electrons, p, COL.e, 0.04); { const P = note('electrons', 'e', p, l, { color: COL.e, v: l.v, lep: true }); sprout(P, p, false); l.part = P; } em.push(deposit(p, l.pt * Math.cosh(l.eta))); if (!lead) lead = p; });
+    e.mu.forEach((m, i) => { const p = paced(muonPath(m, m.pos || v0), 'mu', m); tube(G.muons, p, COL.mu, 0.045); { const P = note('muons', 'mu', p, m, { color: COL.mu, v: m.v, rec: m.pts?.length || 0, lep: true }); (m.pts || []).forEach(x => { let k = 0, best = 9; p.pts.forEach((y, j) => { const d = Math.hypot(y[0] - x[0], y[1] - x[1], y[2] - x[2]); if (d < best) { best = d; k = j; } }); si.push({ p: [...x, p.t[k]], c: '#ffffff', s: 0.05, w: 1 }); }); m.part = P; } lit.push(...crossed(p).map(x => ({ ...x, by: m }))); if (!lead && i === 0) lead = p; });
+    e.el.forEach(l => { if (l.pt < 5) return; const p = paced(propagate(l.pos || v0, l.pt, l.eta, l.phi, l.q, 'em'), 'e', l); tube(G.electrons, p, COL.e, 0.04); { const P = note('electrons', 'e', p, l, { color: COL.e, v: l.v, lep: true }); sprout(P, p, false); l.part = P; } em.push(deposit(p, l.pt * Math.cosh(l.eta))); if (!lead) lead = p; });
     /* the particle guide. A particle without charge leaves no track, so its way is dashed */
     for (const d of e.demo || []) {
-      const p = propagate(v0, d.pt, d.eta, d.phi, d.q, d.stop, 0.09), group = d.sp === 'mu' || d.sp === 'nu' ? 'muons' : d.stop === 'em' ? 'electrons' : 'hadrons'; p.color = d.color;
+      const p = paced(propagate(v0, d.pt, d.eta, d.phi, d.q, d.stop, 0.09), d.sp, d), group = d.sp === 'mu' || d.sp === 'nu' ? 'muons' : d.stop === 'em' ? 'electrons' : 'hadrons'; p.color = d.color;
       if (d.q) tube(G[group], p, d.color, 0.05); else for (let i = 0; i + 3 < p.pts.length; i += 5) tube(G[group], { pts: p.pts.slice(i, i + 4), t: p.t.slice(i, i + 4) }, d.color, 0.036);
       const P = note(group, d.sp, p, d, { color: d.color, demo: d, tag: host.clientWidth < 620 ? d.sym : `${d.name} ${d.sym}` }); if (d.stop !== 'mu') { sprout(P, p, d.stop === 'had'); (d.stop === 'em' ? em : hd).push(deposit(p, d.pt)); }
       if (d.sp === 'mu') { lit.push(...crossed(p).map(x => ({ ...x, by: d }))); } if (!lead) lead = p;
